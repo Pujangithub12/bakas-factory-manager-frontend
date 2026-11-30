@@ -1,5 +1,5 @@
-import type { ReactElement } from "react";
-import { NavLink, Navigate, Route, Routes } from "react-router-dom";
+import { useEffect, useState, type ReactElement } from "react";
+import { NavLink, Navigate, Route, Routes, useLocation, useNavigate } from "react-router-dom";
 import { useAuth } from "./lib/auth";
 import { useData } from "./lib/data";
 import { cls } from "./lib/util";
@@ -11,6 +11,8 @@ import type { Data } from "./shared/types";
 import Login from "./pages/Login";
 import Dashboard from "./pages/Dashboard";
 import Machines from "./pages/Machines";
+import MachineDetails from "./pages/MachineDetails";
+import LogSheets from "./pages/LogSheets";
 import Weighbridge from "./pages/Weighbridge";
 import Yards from "./pages/Yards";
 import Gate from "./pages/Gate";
@@ -29,34 +31,88 @@ import Alerts from "./pages/Alerts";
 import Vehicles from "./pages/Vehicles";
 import PhoneApp from "./pages/PhoneApp";
 import Store from "./pages/Store";
+import PurchaseRequests from "./pages/PurchaseRequests";
 import Planning from "./pages/Planning";
 
 const MGMT = ["Owner", "Manager", "Supervisor"];
-type Page = { path: string; label: string; roles: readonly string[]; el: ReactElement; need?: (D: Data, id: string, roles: string[]) => boolean };
+/** `group`: shown inside a folding section of the side bar with that name. */
+type Page = { path: string; label: string; roles: readonly string[]; el: ReactElement; need?: (D: Data, id: string, roles: string[]) => boolean; group?: string };
 const PAGES: Page[] = [
   { path: "/dashboard", label: "Dashboard", roles: ["Owner", "Manager"], el: <Dashboard /> },
-  { path: "/machines", label: "Machines", roles: MGMT, el: <Machines /> },
-  { path: "/weighbridge", label: "Weighbridge", roles: ["Weighbridge", "Owner", "Manager"], el: <Weighbridge /> },
-  { path: "/yards", label: "Yards & batches", roles: MGMT, el: <Yards /> },
-  { path: "/gate", label: "Gate register", roles: ["Security", ...MGMT], el: <Gate /> },
-  { path: "/crew", label: "Shift & crew", roles: MGMT, el: <Crew /> },
+  { path: "/crew", label: "Shift & crew", roles: MGMT, el: <Crew />, group: "Management" },
+  { path: "/machines", label: "Machines", roles: MGMT, el: <Machines />, group: "Management" },
+  { path: "/log-sheets", label: "Log sheets", roles: MGMT, el: <LogSheets />, group: "Management" },
+  { path: "/machine-details", label: "Machine details", roles: ["Owner", "Manager", "Supervisor", "Fitter"], el: <MachineDetails /> },
+  { path: "/weighbridge", label: "Weighbridge", roles: ["Weighbridge", "Owner", "Manager"], el: <Weighbridge />, group: "Weighbridge" },
+  { path: "/yards", label: "Yards & batches", roles: MGMT, el: <Yards />, group: "Weighbridge" },
+  { path: "/gate", label: "Security", roles: ["Security", ...MGMT], el: <Gate /> },
   // Anyone the Owner gives access to, whatever their role.
   { path: "/attendance", label: "Attendance", roles: ROLE_LIST, el: <Attendance />, need: (D, id, roles) => attendanceAccess(D, id, roles) !== "none" },
   { path: "/locations", label: "Locations", roles: ["Owner"], el: <Locations /> },
   { path: "/jobs", label: "Maintenance jobs", roles: ["Fitter", ...MGMT], el: <Jobs /> },
-  { path: "/money", label: "Money", roles: ["Owner"], el: <Money /> },
+  { path: "/money", label: "Money", roles: ["Owner"], el: <Money />, group: "Finance" },
   { path: "/money-entry", label: "Money entry", roles: ["Owner", "Manager"], el: <MoneyEntry /> },
   { path: "/prices", label: "Prices and rates", roles: ["Owner"], el: <Prices /> },
-  { path: "/lab", label: "Lab", roles: ["Weighbridge", "Owner", "Manager", "Supervisor"], el: <Lab /> },
+  { path: "/lab", label: "Lab", roles: ["Weighbridge", "Owner", "Manager", "Supervisor"], el: <Lab />, group: "Lab" },
+  { path: "/lab-purchase-requests", label: "Purchase requests", roles: ["Weighbridge", "Owner", "Manager", "Supervisor"], el: <PurchaseRequests />, group: "Lab" },
   { path: "/electricity", label: "Electricity", roles: MGMT, el: <Electricity /> },
   { path: "/alerts", label: "Alerts", roles: ["Owner", "Manager", "Supervisor", "Operator", "Security", "Fitter", "Store", "Weighbridge"], el: <Alerts /> },
-  { path: "/vehicles", label: "Vehicles & fuel", roles: MGMT, el: <Vehicles /> },
+  { path: "/vehicles", label: "Vehicles & fuel", roles: ["Driver", ...MGMT], el: <Vehicles /> },
   { path: "/phone-app", label: "Phone app", roles: ["Owner", "Manager"], el: <PhoneApp /> },
-  { path: "/store", label: "Store", roles: ["Store", "Fitter", "Owner", "Manager", "Supervisor"], el: <Store /> },
+  { path: "/store", label: "Store", roles: ["Store", "Fitter", "Owner", "Manager", "Supervisor"], el: <Store />, group: "Store" },
+  { path: "/purchase-requests", label: "Purchase requests", roles: ROLE_LIST, el: <PurchaseRequests />, group: "Store" },
   { path: "/planning", label: "Planning", roles: MGMT, el: <Planning /> },
   { path: "/users", label: "Users & roles", roles: ["Owner", "Manager"], el: <Users /> },
   { path: "/setup", label: "Setup lists", roles: ["Owner", "Manager"], el: <Setup /> },
 ];
+
+function NavItem({ p, inner }: { p: Page; inner?: boolean }) {
+  return (
+    <NavLink
+      to={p.path}
+      className={({ isActive }) => cls("block rounded-lg py-2 text-sm font-medium", inner ? "pl-6 pr-3" : "px-3", isActive ? "bg-brand-700 text-white" : "text-brand-100 hover:bg-brand-900")}
+    >
+      {p.label}
+    </NavLink>
+  );
+}
+
+/** A folding section of the side bar. Clicking it opens its first page; clicking it again while there folds it. */
+function NavGroup({ name, pages }: { name: string; pages: Page[] }) {
+  const { pathname } = useLocation();
+  const go = useNavigate();
+  const here = pages.some((p) => pathname === p.path);
+  const [open, setOpen] = useState(here);
+  useEffect(() => { if (here) setOpen(true); }, [here]);
+  const shown = open;
+  return (
+    <div>
+      <button
+        onClick={() => { if (here) setOpen(!shown); else { setOpen(true); go(pages[0].path); } }}
+        aria-expanded={shown}
+        className={cls("flex w-full items-center justify-between rounded-lg px-3 py-2 text-left text-sm font-medium hover:bg-brand-900", here ? "text-white" : "text-brand-100")}
+      >
+        {name}
+        <span className={cls("text-xs transition-transform", shown && "rotate-90")}>›</span>
+      </button>
+      {shown ? <div className="mt-1 space-y-1">{pages.map((p) => <NavItem key={p.path} p={p} inner />)}</div> : null}
+    </div>
+  );
+}
+
+type MenuEntry = { name: string } & ({ page: Page } | { pages: Page[] });
+const byName = (a: string, b: string) => a.localeCompare(b);
+
+/** The side bar: Dashboard at the top, then single links and sections together in alphabetical order, as are each section's links.
+ *  PAGES keeps its own order, which decides the page shown after signing in. */
+function menu(pages: Page[]): MenuEntry[] {
+  const out: MenuEntry[] = pages.filter((p) => !p.group).map((p) => ({ name: p.label, page: p }));
+  for (const name of new Set(pages.flatMap((p) => (p.group ? [p.group] : [])))) {
+    out.push({ name, pages: pages.filter((p) => p.group === name).sort((a, b) => byName(a.label, b.label)) });
+  }
+  const top = (m: MenuEntry) => ("page" in m && m.page.path === "/dashboard" ? 0 : 1);
+  return out.sort((a, b) => top(a) - top(b) || byName(a.name, b.name));
+}
 
 export default function App() {
   const { session, signOut } = useAuth();
@@ -75,16 +131,8 @@ export default function App() {
             <div className="mt-1 text-[11px] text-brand-300">Bakas Renewable Energy · Sarlahi</div>
           </div>
         </div>
-        <nav className="flex-1 space-y-1 overflow-y-auto">
-          {allowed.map((p) => (
-            <NavLink
-              key={p.path}
-              to={p.path}
-              className={({ isActive }) => cls("block rounded-lg px-3 py-2 text-sm font-medium", isActive ? "bg-brand-700 text-white" : "text-brand-100 hover:bg-brand-900")}
-            >
-              {p.label}
-            </NavLink>
-          ))}
+        <nav className="side-scroll -mr-3 flex-1 space-y-1 overflow-y-auto pr-3">
+          {menu(allowed).map((m) => ("page" in m ? <NavItem key={m.page.path} p={m.page} /> : <NavGroup key={m.name} name={m.name} pages={m.pages} />))}
         </nav>
         <div className="mt-4 border-t border-brand-800 pt-4 text-sm">
           <div className="font-semibold">{session.person.full_name}</div>

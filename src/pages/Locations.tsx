@@ -26,7 +26,7 @@ function metres(a: { lat: number; lng: number }, b: { lat: number; lng: number }
 }
 const fmtDist = (m: number) => (m < 1000 ? `${Math.round(m)} m` : `${(m / 1000).toFixed(1)} km`);
 
-/** Where phones were when people signed in or made an entry. The Owner only. */
+/** Where phones were when people signed in. The Owner only. */
 export default function Locations() {
   const { D } = useData();
   const [mode] = useDateMode();
@@ -75,13 +75,13 @@ export default function Locations() {
 
   return (
     <div className="space-y-4">
-      <PageHeader title="Locations" sub="Where phones were when people signed in or made an entry. Only the Owner sees this.">
+      <PageHeader title="Locations" sub="Where phones were when people signed in. Only the Owner sees this.">
         <Button kind="ghost" onClick={() => setSetOpen(true)}>{factory ? "Factory location" : "Set factory location"}</Button>
       </PageHeader>
 
       {!factory ? (
         <p className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
-          Set the factory location so the page can flag entries made away from the factory.
+          Set the factory location so the page can flag sign-ins made away from the factory.
         </p>
       ) : null}
 
@@ -101,7 +101,7 @@ export default function Locations() {
           Away from the factory only
         </label>
         <span className="ml-auto text-xs text-slate-500">
-          {pings ? `${rows.length} entries · ${awayCount} away · ${noFix} without location` : "Loading..."}
+          {pings ? `${rows.length} sign-ins · ${awayCount} away · ${noFix} without location` : "Loading..."}
         </span>
       </div>
       <ErrorText text={error} />
@@ -153,8 +153,8 @@ export default function Locations() {
         {pings && shown.length === 0 ? <p className="p-6 text-center text-sm text-slate-500">Nothing recorded{who || awayOnly ? " for this filter" : ` on ${fmtDayKey(day)}`}.</p> : null}
       </div>
       <p className="text-xs text-slate-500">
-        A phone notes its location only when someone signs in or makes an entry, never in the background. Readings indoors can be off by 20 to 50 metres;
-        an entry counts as away only when it is outside the factory circle even allowing for that.
+        A phone notes its location only when someone signs in. Readings indoors can be off by 20 to 50 metres;
+        a sign-in counts as away only when it is outside the factory circle even allowing for that.
       </p>
 
       {setOpen ? <FactoryModal current={factory} recent={rows.filter((r) => r.has)} onClose={() => setSetOpen(false)} /> : null}

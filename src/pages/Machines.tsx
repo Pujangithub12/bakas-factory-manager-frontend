@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { Link } from "react-router-dom";
 import { useData } from "../lib/data";
 import { useAuth } from "../lib/auth";
 import { newId, push } from "../lib/api";
@@ -72,6 +73,7 @@ export default function Machines() {
               {st.run ? <p className="mt-2 text-sm">{st.operator?.full_name} since {fmtTime(st.run.started_at)}</p> : null}
               {st.state === "down" ? <p className="mt-2 text-sm text-red-700">{st.reason}</p> : null}
               <div className="mt-2 flex flex-wrap gap-1">{machineAlerts(D, m).map((a) => <Badge key={a.key} tone={a.tone === "bad" ? "bad" : "warn"}>{a.text}</Badge>)}</div>
+              <Link to={`/machine-details?id=${m.id}`} className="mt-2 inline-block text-xs font-semibold text-brand-700 hover:underline">Details ›</Link>
             </Card>
           );
         })}

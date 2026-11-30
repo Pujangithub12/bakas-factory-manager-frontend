@@ -1,12 +1,12 @@
-// Dialogs for purchase requests: new request, mark ordered, reject.
+// Dialogs for purchase requests: new request, mark ordered, reject, receive several lines.
 import { useState } from "react";
 import { useAuth } from "../lib/auth";
 import { useData } from "../lib/data";
 import { newId, push } from "../lib/api";
-import { Field, Modal, Select, useRun } from "./ui";
-import { DialogFooter, Radios, Sub, decimal } from "./StoreDialogs";
+import { Field, Label, Modal, Select, useRun } from "./ui";
+import { DialogFooter, Radios, Sub, decimal, qty } from "./StoreDialogs";
 import { isoToInput } from "../lib/util";
-import { nextPrNo, num, prText } from "../shared/rules";
+import { itemName, nextPrNo, num, prLines, prText, round2 } from "../shared/rules";
 import { DAY, fmtDateTime, nowIso, type Row } from "../shared/time";
 
 /** YYYY-MM-DD, Nepal time, n days from today. */
@@ -98,9 +98,14 @@ export function OrderDialog({ pr, onClose }: { pr: Row; onClose: () => void }) {
     <Modal title={`Order ${pr.pr_no}`} onClose={onClose}>
       <Sub>{prText(D, pr)}</Sub>
       <div className="space-y-3">
-        <Field label="Supplier" value={vendor} onChange={setVendor} />
+        <label className="block">
+          <Label>Supplier</Label>
+          <input className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:border-brand-600 focus:outline-none focus:ring-1 focus:ring-brand-600"
+            list="pr-suppliers" value={vendor} onChange={(e) => setVendor(e.target.value)} placeholder="Shop or company name" />
+          <datalist id="pr-suppliers">{[...new Set(D.supplier.map((x) => x.name as string))].sort().map((n) => <option key={n} value={n} />)}</datalist>
+        </label>
         <Field label="Expected on" type="date" value={exp} onChange={setExp} />
-        {owner ? <Field label="Amount (Rs)" value={amount} onChange={(v) => setAmount(v.replace(/\D/g, ""))} /> : null}
+        {owner ? <Field label="Amount (Rs)" value={amount} onChange={(v) => setAmount(decimal(v))} hint="Only you see this." /> : null}
       </div>
       <DialogFooter error={error} busy={busy} label="Mark ordered" onClose={onClose} onSubmit={submit} />
     </Modal>
@@ -125,6 +130,60 @@ export function RejectDialog({ pr, onClose }: { pr: Row; onClose: () => void }) 
       <Sub>{prText(D, pr)}</Sub>
       <Field label="Reason" value={why} onChange={setWhy} placeholder="Tell the person why" />
       <DialogFooter error={error} busy={busy} label="Reject" kind="danger" onClose={onClose} onSubmit={submit} />
+    </Modal>
+  );
+}
+
+/** Receive a whole request: store items go up in stock, written-in items are only noted. */
+export function ReceiveAllDialog({ pr, onClose }: { pr: Row; onClose: () => void }) {
+  const { D, reload } = useData();
+  const { session } = useAuth();
+  const lines = prLines(D, pr.id);
+  const [q, setQ] = useState<Record<string, string>>(() => Object.fromEntries(lines.map((l) => [l.id, String(num(l.qty))])));
+  const [note, setNote] = useState(pr.vendor ?? "");
+  const { busy, error, run } = useRun(reload);
+
+  const submit = async () => {
+    if (await run(async () => {
+      const now = nowIso();
+      const me = session!.person.id;
+      const add = new Map<string, number>();
+      for (const l of lines) {
+        if (!l.item_id) continue;
+        const n = Number(q[l.id]);
+        if (!(n >= 0) || q[l.id] === "") throw new Error(`Enter the quantity received for ${itemName(D, l.item_id)} (0 if none came).`);
+        if (n > 0) add.set(l.item_id, (add.get(l.item_id) ?? 0) + n);
+      }
+      await push([
+        ...[...add].flatMap(([itemId, n]) => {
+          const it = D.store_item.find((i) => i.id === itemId);
+          if (!it) return [];
+          return [
+            { table: "store_item", data: { id: it.id, qty: round2(num(it.qty) + n) } },
+            { table: "store_movement", data: { id: newId(), item_id: it.id, type: "in", qty: n, to_person_id: null, by: me, at: now, due_back: null, returned_at: null, condition: null, returned_by: null, note: note.trim() || null, job_id: null, task_id: null, pr_id: pr.id } },
+          ];
+        }),
+        { table: "purchase_request", data: { id: pr.id, status: "Received", received_by: me, received_at: now } },
+      ]);
+    })) onClose();
+  };
+
+  return (
+    <Modal title={`Receive ${pr.pr_no}`} onClose={onClose} wide>
+      <Sub>Store items go up in stock. Items that are not in the store are only marked as received.</Sub>
+      <div className="space-y-3">
+        {lines.map((l) => (
+          <div key={l.id} className="grid items-end gap-3 rounded-lg bg-slate-50 p-3 md:grid-cols-[1fr_10rem]">
+            <div>
+              <p className="font-semibold text-slate-900">{l.item_id ? itemName(D, l.item_id) : l.description}</p>
+              <p className="text-xs text-slate-500">Asked {qty(l.qty)} {l.unit ?? ""}{l.item_id ? "" : " · not a store item"}</p>
+            </div>
+            {l.item_id ? <Field label={`Received${l.unit ? ` (${l.unit})` : ""}`} value={q[l.id] ?? ""} onChange={(v) => setQ((x) => ({ ...x, [l.id]: decimal(v) }))} /> : null}
+          </div>
+        ))}
+        <Field label="Note" value={note} onChange={setNote} placeholder="Supplier, bill no." />
+      </div>
+      <DialogFooter error={error} busy={busy} label="Mark received" onClose={onClose} onSubmit={submit} />
     </Modal>
   );
 }

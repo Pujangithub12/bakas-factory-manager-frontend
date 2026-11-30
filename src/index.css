@@ -33,6 +33,18 @@
   h2 { font-size: 1.35rem; }
 }
 
+/* The side bar's scroll bar: a slim rounded brown handle with no track or arrows. */
+.side-scroll::-webkit-scrollbar { width: 6px; }
+.side-scroll::-webkit-scrollbar-track { background: transparent; }
+.side-scroll::-webkit-scrollbar-thumb { background: var(--color-brand-800); border-radius: 999px; }
+.side-scroll:hover::-webkit-scrollbar-thumb { background: var(--color-brand-600); }
+.side-scroll::-webkit-scrollbar-thumb:hover { background: var(--color-brand-400); }
+.side-scroll::-webkit-scrollbar-button { display: none; }
+/* Firefox */
+@supports not selector(::-webkit-scrollbar) {
+  .side-scroll { scrollbar-width: thin; scrollbar-color: var(--color-brand-700) transparent; }
+}
+
 @media print {
   .no-print { display: none !important; }
   body { background: #fff; }

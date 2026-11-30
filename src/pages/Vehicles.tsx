@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useState } from "react";
 import { useData } from "../lib/data";
-import { Card, PageHeader, Select, Table, Td } from "../components/ui";
+import { useAuth } from "../lib/auth";
+import DriverPanel from "../components/DriverPanel";
+import { Card, Select, Table, Td } from "../components/ui";
 import { DAY } from "../lib/util";
 import { num, personName } from "../shared/rules";
 import { fmtDateTime, fmtTime } from "../shared/time";
@@ -12,8 +14,20 @@ const f1 = (n: number) => n.toLocaleString("en-US", { minimumFractionDigits: 1, 
 const f0 = (n: number) => Math.round(n).toLocaleString("en-US");
 const day = (v: any) => fmtDateTime(v).replace(/ \d\d:\d\d$/, "");
 
-/** Diesel used by the JCB and tractors, from the drivers' entries on their phones. */
+/** The driver's screen for everyone who may open this page; management also gets the diesel report below it. */
 export default function Vehicles() {
+  const { session } = useAuth();
+  const mgmt = session!.roles.some((r) => r === "Owner" || r === "Manager" || r === "Supervisor");
+  return (
+    <div className="space-y-8">
+      <DriverPanel />
+      {mgmt ? <Report /> : null}
+    </div>
+  );
+}
+
+/** Diesel used by the JCB and tractors, from the drivers' entries. */
+function Report() {
   const { D, needDays } = useData();
   const [period, setPeriod] = useState("7d");
   const days = period === "30d" ? 30 : period === "all" ? 3650 : 7;
@@ -34,9 +48,13 @@ export default function Vehicles() {
 
   return (
     <div>
-      <PageHeader title="Vehicles & fuel" sub="Diesel used by the JCB and tractors, from the drivers’ entries on their phones.">
-        <Select value={period} onChange={(v) => setPeriod(v || "7d")} options={PERIODS} placeholder="Period" />
-      </PageHeader>
+      <div className="mb-4 flex flex-wrap items-end justify-between gap-3 border-t border-slate-300 pt-6">
+        <div>
+          <h1 className="font-bold text-slate-900">Diesel report</h1>
+          <p className="text-sm text-slate-500">Diesel used by the JCB and tractors, from the drivers' entries.</p>
+        </div>
+        <div className="w-44"><Select value={period} onChange={(v) => setPeriod(v || "7d")} options={PERIODS} placeholder="Period" /></div>
+      </div>
       <div className="space-y-4">
         <div className="grid gap-4 xl:grid-cols-2">
           <Card>
