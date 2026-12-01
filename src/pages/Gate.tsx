@@ -2,10 +2,12 @@ import { useMemo, useState } from "react";
 import { useData } from "../lib/data";
 import { useAuth } from "../lib/auth";
 import { checkIn, checkOut, registerPerson } from "../lib/flows";
+import { grantFrom, mayTouch, peopleList } from "../lib/people";
+import { AccessModal, EditPersonModal, deletePerson } from "../components/PeopleAccess";
 import { newId, push } from "../lib/api";
-import { Badge, Button, ErrorText, Field, Modal, PageHeader, Select, Table, Td, useRun } from "../components/ui";
+import { Badge, Button, Check, ErrorText, Field, Modal, PageHeader, Select, Table, Td, useRun } from "../components/ui";
 import { busyPeople, machineOf, mainRole, nextPassNo, onSiteMap, personName, rolesOf } from "../shared/rules";
-import { fmtDateTime, fmtTime, nowIso, productionDayStart } from "../shared/time";
+import { fmtDateTime, fmtTime, nowIso, productionDayStart, type Row } from "../shared/time";
 
 import { ROLE_LIST, grantableRoles } from "../lib/roles";
 
@@ -18,11 +20,18 @@ export default function Gate() {
   const [sel, setSel] = useState<string[]>([]);
   const [registering, setRegistering] = useState(false);
   const { busy, error, run } = useRun(reload);
+  const roles = session!.roles;
+  const isOwner = roles.includes("Owner");
+  // The Owner may always edit and delete; others only as the Owner allows.
+  const grant = grantFrom(peopleList(D), me, roles);
+  const [editing, setEditing] = useState<Row | null>(null);
+  const [accessOpen, setAccessOpen] = useState(false);
+  const [showDeleted, setShowDeleted] = useState(false);
 
   const site = useMemo(() => onSiteMap(D), [D]);
   const running = useMemo(() => busyPeople(D), [D]);
   const list = D.person
-    .filter((p) => p.active)
+    .filter((p) => (grant.delete && showDeleted ? true : p.active))
     .filter((p) => !q.trim() || p.full_name.toLowerCase().includes(q.trim().toLowerCase()) || (p.mobile ?? "").includes(q.trim()))
     .filter((p) => (tab === "in" ? site.has(p.id) : true))
     .sort((a, b) => a.full_name.localeCompare(b.full_name));
@@ -32,6 +41,7 @@ export default function Gate() {
   return (
     <div>
       <PageHeader title="Gate register" sub={`${site.size} on site. Search by name or mobile, then tap In or Out.`}>
+        {isOwner ? <Button kind="ghost" onClick={() => setAccessOpen(true)}>Access</Button> : null}
         <Button onClick={() => setRegistering(true)}>Register new person</Button>
       </PageHeader>
 
@@ -43,6 +53,7 @@ export default function Gate() {
         <span className="text-sm text-slate-500">{sel.length} selected</span>
         <Button small kind="soft" disabled={busy || !sel.length} onClick={() => run(() => checkIn(D, sel, me)).then(() => setSel([]))}>Check selected in</Button>
         <Button small kind="ghost" disabled={busy || !sel.length} onClick={() => run(() => checkOut(D, sel)).then(() => setSel([]))}>Check selected out</Button>
+        {grant.delete ? <span className="ml-auto"><Check label="Show deleted" value={showDeleted} onChange={setShowDeleted} /></span> : null}
       </div>
       <div className="mb-3"><ErrorText text={error} /></div>
 
@@ -50,6 +61,18 @@ export default function Gate() {
         {list.map((p) => {
           const a = site.get(p.id);
           const r = running.get(p.id);
+          const theirs = rolesOf(D, p.id);
+          const may = mayTouch(me, roles, p.id, theirs);
+          const canDelete = grant.delete && may && p.id !== me && !theirs.includes("Owner");
+          if (!p.active) {
+            return (
+              <tr key={p.id} className="opacity-60">
+                <Td /><Td className="font-semibold">{p.full_name}</Td><Td>{p.mobile ?? "-"}</Td><Td>{mainRole(D, p.id) ?? "-"}</Td>
+                <Td><Badge tone="bad">Deleted</Badge></Td>
+                <Td>{canDelete ? <Button small kind="soft" disabled={busy} onClick={() => run(() => push([{ table: "person", data: { id: p.id, active: true } }]))}>Restore</Button> : null}</Td>
+              </tr>
+            );
+          }
           return (
             <tr key={p.id}>
               <Td><input type="checkbox" className="h-4 w-4 accent-brand-700" checked={sel.includes(p.id)} onChange={() => toggle(p.id)} /></Td>
@@ -61,7 +84,24 @@ export default function Gate() {
                   {r ? <Badge tone="warn">Running {machineOf(D, r.machine_id)?.tag}</Badge> : null}
                 </div>
               </Td>
-              <Td>{a ? <Button small kind="ghost" disabled={busy} onClick={() => run(() => checkOut(D, [p.id]))}>Out</Button> : <Button small disabled={busy} onClick={() => run(() => checkIn(D, [p.id], me))}>In</Button>}</Td>
+              <Td>
+                <div className="flex justify-end gap-1">
+                  {a ? <Button small kind="ghost" disabled={busy} onClick={() => run(() => checkOut(D, [p.id]))}>Out</Button> : <Button small disabled={busy} onClick={() => run(() => checkIn(D, [p.id], me))}>In</Button>}
+                  {grant.edit && may ? <Button small kind="ghost" disabled={busy} onClick={() => setEditing(p)}>Edit</Button> : null}
+                  {canDelete ? (
+                    <button
+                      disabled={busy}
+                      onClick={() => {
+                        if (!window.confirm(`Delete ${p.full_name}?${a ? " They will be checked out." : ""} They leave the lists and can no longer sign in. Their old records stay.`)) return;
+                        run(() => deletePerson(D, p.id)).then(() => setSel((s) => s.filter((x) => x !== p.id)));
+                      }}
+                      className="rounded-lg border border-red-300 px-3 py-1.5 text-sm font-semibold text-red-700 hover:bg-red-50 disabled:opacity-40"
+                    >
+                      Delete
+                    </button>
+                  ) : null}
+                </div>
+              </Td>
             </tr>
           );
         })}
@@ -70,6 +110,8 @@ export default function Gate() {
       <Visitors />
 
       {registering ? <RegisterModal onClose={() => setRegistering(false)} onSaved={reload} /> : null}
+      {editing ? <EditPersonModal person={editing} onClose={() => setEditing(null)} onSaved={reload} /> : null}
+      {accessOpen ? <AccessModal onClose={() => setAccessOpen(false)} onSaved={reload} /> : null}
     </div>
   );
 }

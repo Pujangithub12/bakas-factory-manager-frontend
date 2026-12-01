@@ -36,7 +36,8 @@ export async function registerPerson(D: Data, me: string, mgmt: boolean, f: { na
   if (!name) throw new Error("Enter the name");
   // Only the name is needed. A mobile number, if given, must be complete.
   if (f.mobile && !/^\d{10}$/.test(f.mobile)) throw new Error("Mobile must be 10 digits, or leave it empty");
-  if (D.person.some((p) => p.full_name.trim().toLowerCase() === name.toLowerCase())) throw new Error("A person with this name is already registered.");
+  const same = D.person.find((p) => p.full_name.trim().toLowerCase() === name.toLowerCase());
+  if (same) throw new Error(same.active ? "A person with this name is already registered." : "A person with this name was deleted earlier. Ask the Owner to restore them.");
   if (f.mobile && D.person.some((p) => p.mobile === f.mobile)) throw new Error("This mobile number is already registered.");
   const id = newId();
   const now = nowIso();
