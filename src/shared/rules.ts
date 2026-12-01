@@ -92,10 +92,10 @@ export function attendanceAccess(D: Data, personId: string, roles: string[]): At
   return (ATT_LEVELS as readonly string[]).includes(set) ? set : defaultAccess(roles);
 }
 
-/** How many days back someone who may mark can go: the Owner any day, a Manager 7, anyone else today and yesterday. */
+/** How many days back someone who may mark can go: the Owner any day, a Manager 30, anyone else today and yesterday. */
 export function markBackDays(roles: string[]) {
   if (roles.includes("Owner")) return Infinity;
-  if (roles.includes("Manager")) return 7;
+  if (roles.includes("Manager")) return 30;
   return 1;
 }
 export function canMarkDay(access: AttAccess, roles: string[], day: string, today = dayKey()) {

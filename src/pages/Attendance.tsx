@@ -603,7 +603,7 @@ function Individual({ ix, access, cap, mode, personId, setPersonId, month, setMo
               <ErrorText text={error} />
             </Card>
           ) : (
-            <p className="text-sm text-slate-500">{access === "edit" ? "You cannot mark any day of this month. A Manager can mark the last 7 days, others today and yesterday." : "You can view this month. Only people the Owner allows can mark it."}</p>
+            <p className="text-sm text-slate-500">{access === "edit" ? "You cannot mark any day of this month. A Manager can mark the last 30 days, others today and yesterday." : "You can view this month. Only people the Owner allows can mark it."}</p>
           )}
 
           <div className="rounded-2xl border border-slate-200 bg-white p-3">
@@ -792,7 +792,7 @@ function AccessModal({ me, onClose }: { me: string; onClose: () => void }) {
 
   return (
     <Modal title="Attendance access" onClose={onClose} wide>
-      <p className="mb-3 text-sm text-slate-500">You (the Owner) can always view and mark. <b>Default</b>: Managers and Supervisors can view and mark, everyone else has no access. Marking also keeps its day limits: a Manager the last 7 days, anyone else today and yesterday.</p>
+      <p className="mb-3 text-sm text-slate-500">You (the Owner) can always view and mark. <b>Default</b>: Managers and Supervisors can view and mark, everyone else has no access. Marking also keeps its day limits: a Manager the last 30 days, anyone else today and yesterday.</p>
       <Field label="Search" value={q} onChange={setQ} placeholder="Name" />
       <div className="mt-3 max-h-[55vh] overflow-y-auto rounded-xl border border-slate-200">
         <table className="w-full text-left text-sm">
