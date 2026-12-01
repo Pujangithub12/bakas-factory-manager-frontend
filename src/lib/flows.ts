@@ -34,16 +34,15 @@ export async function checkOut(D: Data, personIds: string[]) {
 export async function registerPerson(D: Data, me: string, mgmt: boolean, f: { name: string; mobile: string; address: string; idNo: string; role: string }) {
   const name = f.name.trim().replace(/\s+/g, " ");
   if (!name) throw new Error("Enter the name");
-  if (!/^\d{10}$/.test(f.mobile)) throw new Error("Mobile must be 10 digits");
-  if (!f.address.trim()) throw new Error("Enter the address");
-  if (!f.role) throw new Error("Choose what the person works as");
+  // Only the name is needed. A mobile number, if given, must be complete.
+  if (f.mobile && !/^\d{10}$/.test(f.mobile)) throw new Error("Mobile must be 10 digits, or leave it empty");
   if (D.person.some((p) => p.full_name.trim().toLowerCase() === name.toLowerCase())) throw new Error("A person with this name is already registered.");
-  if (D.person.some((p) => p.mobile === f.mobile)) throw new Error("This mobile number is already registered.");
+  if (f.mobile && D.person.some((p) => p.mobile === f.mobile)) throw new Error("This mobile number is already registered.");
   const id = newId();
   const now = nowIso();
   await push([
-    { table: "person", data: { id, full_name: name, mobile: f.mobile, address: f.address.trim(), id_no: f.idNo.trim() || null, active: true, checked: mgmt, registered_by: me, registered_at: now, checked_by: mgmt ? me : null, checked_at: mgmt ? now : null } },
-    { table: "person_role", data: { person_id: id, role: f.role, is_main: true } },
+    { table: "person", data: { id, full_name: name, mobile: f.mobile || null, address: f.address.trim() || null, id_no: f.idNo.trim() || null, active: true, checked: mgmt, registered_by: me, registered_at: now, checked_by: mgmt ? me : null, checked_at: mgmt ? now : null } },
+    ...(f.role ? [{ table: "person_role", data: { person_id: id, role: f.role, is_main: true } }] : []),
     { table: "attendance", data: { id: newId(), person_id: id, ...gateShift(D.shift), gate_in: now, gate_out: null, gate_by: me, on_duty_at: null, on_duty_by: null } },
   ]);
 }

@@ -85,10 +85,10 @@ function RegisterModal({ onClose, onSaved }: { onClose: () => void; onSaved: () 
     <Modal title="Register a new person" onClose={onClose}>
       <div className="space-y-3">
         <Field label="Name as on the ID" value={f.name} onChange={set("name")} />
-        <Field label="Mobile (10 digits)" value={f.mobile} onChange={(v) => set("mobile")(v.replace(/\D/g, "").slice(0, 10))} />
-        <Field label="Address" value={f.address} onChange={set("address")} />
-        <Field label="ID no. (if they have one)" value={f.idNo} onChange={set("idNo")} />
-        <Select label="Works as" value={f.role} onChange={set("role")} options={ROLE_LIST.filter((r) => grantableRoles(session!.roles).includes(r)).map((r) => ({ value: r, label: r }))} />
+        <Field label="Mobile, 10 digits (optional)" value={f.mobile} onChange={(v) => set("mobile")(v.replace(/\D/g, "").slice(0, 10))} />
+        <Field label="Address (optional)" value={f.address} onChange={set("address")} />
+        <Field label="ID no. (optional)" value={f.idNo} onChange={set("idNo")} />
+        <Select label="Works as (optional)" placeholder="Not set" value={f.role} onChange={set("role")} options={ROLE_LIST.filter((r) => grantableRoles(session!.roles).includes(r)).map((r) => ({ value: r, label: r }))} />
         <p className="text-xs text-slate-500">They are checked in when you save. They show as "New" until the supervisor confirms their details.</p>
         <ErrorText text={error} />
         <div className="flex justify-end gap-2">
