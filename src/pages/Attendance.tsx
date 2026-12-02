@@ -155,7 +155,6 @@ function Daily({ ix, access, cap, day, setDay, mode, onDirty }: { ix: Attendance
   const [q, setQ] = useState("");
   const [filter, setFilter] = useState<Status | null>(null);
   const [open, setOpen] = useState<Row | null>(null);
-  const [ask, setAsk] = useState<{ p: Row; e: DayEntry; status: MarkStatus } | null>(null);
   const { busy, error, setError, run } = useRun();
   const [savedNote, setSavedNote] = useState<string | null>(null);
   // Marks made on screen and not yet saved: person id -> the new status, or null to remove a hand mark.
@@ -209,7 +208,6 @@ function Daily({ ix, access, cap, day, setDay, mode, onDirty }: { ix: Attendance
   const drop = (id: string) => setDrafts((x) => { const y = { ...x }; delete y[id]; return y; });
 
   // A click changes the screen only; Save attendance sends it. Clicking the current mark again removes it.
-  // A change against the gate asks for a reason first.
   const tap = (p: Row, e: DayEntry, cur: Status | null, s: MarkStatus) => {
     const d = drafts[p.id];
     if (cur === s) {
@@ -218,7 +216,6 @@ function Daily({ ix, access, cap, day, setDay, mode, onDirty }: { ix: Attendance
       return;
     }
     if (e.mark ? e.mark.status === s : e.status === s) return drop(p.id); // back to what is saved
-    if (e.gate && s !== "Present") return setAsk({ p, e, status: s });
     put(p.id, { status: s, note: null });
   };
 
@@ -373,7 +370,7 @@ function Daily({ ix, access, cap, day, setDay, mode, onDirty }: { ix: Attendance
         {shown.length === 0 ? <p className="p-6 text-center text-sm text-slate-500">Nobody to show.</p> : null}
       </div>
       {!loaded ? <p className="text-xs text-slate-500">Loading this day's records...</p> : null}
-      {canEdit ? <p className="text-xs text-slate-500">Click a status to change it, then press Save attendance. Nothing is saved until then. A change against the gate asks for a reason.</p> : null}
+      {canEdit ? <p className="text-xs text-slate-500">Click a status to change it, then press Save attendance. Nothing is saved until then.</p> : null}
 
       {dirty ? (
         <div className="sticky bottom-3 z-20 flex flex-wrap items-center gap-3 rounded-2xl border border-amber-300 bg-amber-50 px-4 py-3 shadow-lg">
@@ -386,17 +383,7 @@ function Daily({ ix, access, cap, day, setDay, mode, onDirty }: { ix: Attendance
       ) : null}
 
       {open ? <MarkModal p={open} day={day} entry={dayEntry(ix, open, day)} canEdit={false} me={me} onClose={() => setOpen(null)} onSaved={async () => {}} /> : null}
-      {ask ? (
-        <ReasonModal
-          p={ask.p}
-          day={fmtDay(day, mode)}
-          status={ask.status}
-          entry={ask.e}
-          start={drafts[ask.p.id]?.note ?? ask.e.mark?.note ?? ""}
-          onClose={() => setAsk(null)}
-          onOk={(note) => { put(ask.p.id, { status: ask.status, note }); setAsk(null); }}
-        />
-      ) : null}
+
     </div>
   );
 }
@@ -524,12 +511,9 @@ function Individual({ ix, access, cap, mode, personId, setPersonId, month, setMo
 
   const apply = (s: MarkStatus) => {
     if (!p || !chosen.length) return;
-    // Days the gate already shows as Present need no mark for Present; anything else against the gate needs a reason.
+    // Days the gate already shows as Present need no mark for Present.
     const todo = chosen.filter((c) => !(s === "Present" && c.e!.source === "gate") && c.e!.mark?.status !== s);
     if (!todo.length) return setPicked(new Set());
-    if (s !== "Present" && todo.some((c) => c.e!.gate) && !note.trim()) {
-      return setError("The gate shows this person came in on some of these days. Write a reason first.");
-    }
     run(async () => {
       const failed = await sendMarks(todo.map((c) => ({ person_id: p.id, day: c.d, status: s, note: note.trim() || null })), me, patch);
       setPicked(new Set(failed.map((f) => f.c.day)));
@@ -598,7 +582,7 @@ function Individual({ ix, access, cap, mode, personId, setPersonId, month, setMo
                 <button disabled={busy || !chosen.some((c) => c.e!.mark)} onClick={removeMarks} className="rounded-lg px-3 py-1.5 text-sm font-semibold text-slate-600 hover:underline disabled:opacity-40">Remove marks</button>
               </div>
               <div className="max-w-md">
-                <Field label="Note or reason (needed when the gate shows they came in)" value={note} onChange={(v) => setNote(v.slice(0, 200))} placeholder="On leave for wedding" />
+                <Field label="Note (optional)" value={note} onChange={(v) => setNote(v.slice(0, 200))} placeholder="On leave for wedding" />
               </div>
               <ErrorText text={error} />
             </Card>
@@ -835,33 +819,14 @@ function AccessModal({ me, onClose }: { me: string; onClose: () => void }) {
   );
 }
 
-/** Asks why a person the gate let in is marked otherwise. The answer goes with the mark when it is saved. */
-function ReasonModal({ p, day, status, entry: e, start, onClose, onOk }: { p: Row; day: string; status: MarkStatus; entry: DayEntry; start: string; onClose: () => void; onOk: (note: string) => void }) {
-  const [note, setNote] = useState(start);
-  return (
-    <Modal title={`${status}: ${p.full_name}`} onClose={onClose}>
-      <p className="mb-3 text-sm text-slate-600">
-        {day}. The gate shows {p.full_name} came in at {e.gate ? fmtTime(e.gate.gate_in) : ""}. Why is it being changed?
-      </p>
-      <Field label="Reason" value={note} onChange={(v) => setNote(v.slice(0, 200))} placeholder="Left early, sent home" />
-      <div className="mt-4 flex justify-end gap-2">
-        <Button kind="ghost" onClick={onClose}>Cancel</Button>
-        <Button disabled={!note.trim()} onClick={() => onOk(note.trim())}>OK</Button>
-      </div>
-    </Modal>
-  );
-}
-
 function MarkModal({ p, day, entry: e, initial, canEdit, me, onClose, onSaved }: { p: Row; day: string; entry: DayEntry; initial?: MarkStatus; canEdit: boolean; me: string; onClose: () => void; onSaved: () => Promise<void> }) {
   const { D } = useData();
   const { busy, error, setError, run } = useRun(onSaved);
   const [status, setStatus] = useState<MarkStatus | null>(initial ?? (e.status === "Not marked" ? null : e.status));
   const [note, setNote] = useState<string>(e.mark?.note ?? "");
-  const needsReason = !!e.gate && status !== "Present";
 
   const submit = async () => {
     if (!status) return;
-    if (needsReason && !note.trim()) return setError("The gate shows this person came in. Give a reason for changing it.");
     if (await run(() => saveMark(p.id, day, status, note, me))) onClose();
   };
   const reset = async () => { if (await run(() => clearMark(p.id, day))) onClose(); };
@@ -879,7 +844,7 @@ function MarkModal({ p, day, entry: e, initial, canEdit, me, onClose, onSaved }:
               <button key={s} onClick={() => setStatus(s)} aria-pressed={status === s} className={cls("rounded-full border px-4 py-1.5 text-sm font-semibold", status === s ? "border-brand-700 bg-brand-700 text-white" : "border-slate-300 bg-white text-slate-700 hover:bg-slate-50")}>{s}</button>
             ))}
           </div>
-          <Field label={needsReason ? "Reason (required)" : "Note (optional)"} value={note} onChange={(v) => setNote(v.slice(0, 200))} placeholder="Left early, sent home" />
+          <Field label="Note (optional)" value={note} onChange={(v) => setNote(v.slice(0, 200))} placeholder="Left early, sent home" />
           <div className="mt-3"><ErrorText text={error} /></div>
           <div className="mt-4 flex justify-between gap-2">
             {e.mark ? <Button kind="ghost" disabled={busy} onClick={reset}>Remove mark</Button> : <span />}
