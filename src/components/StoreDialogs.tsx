@@ -47,7 +47,8 @@ export function IssueDialog({ itemId, onClose }: { itemId?: string; onClose: () 
   const { session } = useAuth();
   const it0 = itemId ? D.store_item.find((i) => i.id === itemId) : undefined;
   const [item, setItem] = useState(itemId ?? "");
-  const [to, setTo] = useState("");
+  // Who takes it: typed, with the names of people suggested (those on site first).
+  const [toName, setToName] = useState("");
   const [q, setQ] = useState("1");
   const [job, setJob] = useState("");
   const [due, setDue] = useState(() => isoToInput((shiftWindow(D.shift)?.end ?? new Date(Date.now() + 8 * HOUR)).toISOString()));
@@ -55,7 +56,11 @@ export function IssueDialog({ itemId, onClose }: { itemId?: string; onClose: () 
   const { busy, error, run } = useRun(reload);
 
   const site = onSiteMap(D);
-  const people = D.person.filter((p) => p.active && site.has(p.id) && !rolesOf(D, p.id).some((r) => r === "Security" || r === "Owner"));
+  const people = D.person
+    .filter((p) => p.active && !rolesOf(D, p.id).includes("Owner"))
+    .sort((a, b) => Number(site.has(b.id)) - Number(site.has(a.id)) || a.full_name.localeCompare(b.full_name));
+  const typed = toName.trim().replace(/\s+/g, " ").toLowerCase();
+  const toPerson = typed ? people.find((p) => p.full_name.trim().toLowerCase() === typed) : undefined;
   const jobs = D.maintenance_job.filter((j) => !j.fixed_at);
   const tag = (j: Row) => D.machine.find((m) => m.id === j.machine_id)?.tag;
 
@@ -63,7 +68,9 @@ export function IssueDialog({ itemId, onClose }: { itemId?: string; onClose: () 
     if (await run(async () => {
       const it = D.store_item.find((i) => i.id === item);
       if (!it) throw new Error("Choose the item.");
-      if (!to) throw new Error("Choose who takes it.");
+      if (!typed) throw new Error("Write who takes it.");
+      if (!toPerson) throw new Error(`Nobody called "${toName.trim()}" is registered. Pick a name from the list, or register them on the Security page.`);
+      const to = toPerson.id;
       const n = Number(q);
       if (!(n > 0)) throw new Error("Enter the quantity.");
       const free = freeQty(D, it);
@@ -85,10 +92,17 @@ export function IssueDialog({ itemId, onClose }: { itemId?: string; onClose: () 
       <div className="grid gap-3 md:grid-cols-2">
         {it0 ? null : (
           <div className="md:col-span-2">
-            <Select label="Item" value={item} onChange={setItem} options={[...D.store_item].sort((a, b) => a.name.localeCompare(b.name)).map((i) => ({ value: i.id, label: `${i.name} (${i.kind === "Tool" ? `${qty(freeQty(D, i))} free` : `${qty(i.qty)} ${i.unit}`})` }))} />
+            <ItemPicker value={item} onChange={setItem} label={(i) => `${i.name} (${i.kind === "Tool" ? `${qty(freeQty(D, i))} free` : `${qty(i.qty)} ${i.unit}`})`} />
           </div>
         )}
-        <Select label="To" value={to} onChange={setTo} placeholder="Choose a person on site" options={people.map((p) => ({ value: p.id, label: `${p.full_name} · ${rolesOf(D, p.id).join(", ")}` }))} />
+        <div>
+          <Field label="To" value={toName} onChange={setToName} placeholder="Type a name" list="issue-people" />
+          <datalist id="issue-people">
+            {people.map((p) => <option key={p.id} value={p.full_name}>{[rolesOf(D, p.id).join(", "), site.has(p.id) ? "on site" : "not checked in"].filter(Boolean).join(" · ")}</option>)}
+          </datalist>
+          {toPerson && !site.has(toPerson.id) ? <span className="mt-1 block text-xs text-amber-700">{toPerson.full_name} is not checked in at the gate.</span> : null}
+          {typed && !toPerson ? <span className="mt-1 block text-xs text-slate-500">Pick a name from the list.</span> : null}
+        </div>
         <Field label="Quantity" value={q} onChange={(v) => setQ(decimal(v))} />
         <div className="md:col-span-2">
           <Select label="For (optional)" value={job} onChange={setJob} placeholder="-" options={jobs.map((j) => ({ value: j.id, label: `${tag(j)}: ${j.problem}` }))} />
@@ -164,7 +178,7 @@ export function ReceiveDialog({ itemId, prId: pre, onClose }: { itemId?: string;
     <Modal title="Receive stock" onClose={onClose}>
       {it0 ? <Sub>{it0.name}</Sub> : null}
       <div className="space-y-3">
-        {it0 ? null : <Select label="Item" value={item} onChange={setItem} options={[...D.store_item].sort((a, b) => a.name.localeCompare(b.name)).map((i) => ({ value: i.id, label: i.name }))} />}
+        {it0 ? null : <ItemPicker value={item} onChange={setItem} label={(i) => i.name} />}
         <Field label="Quantity" value={q} onChange={(v) => setQ(decimal(v))} />
         <Select label="Against purchase request" value={prId} onChange={setPrId} placeholder="None" options={open.map((p) => ({ value: p.id, label: `${p.pr_no} · ${prText(D, p)}` }))} />
         <Field label="Note" value={note} onChange={setNote} placeholder="Supplier, bill no." />
@@ -174,8 +188,28 @@ export function ReceiveDialog({ itemId, prId: pre, onClose }: { itemId?: string;
   );
 }
 
+/** Who may add store items: the store, maintenance and management (the server's rule for store_item). */
+export const canAddItem = (roles: string[]) => roles.some((r) => ["Store", "Fitter", "Owner", "Manager", "Supervisor"].includes(r));
+
+/** The item list with a "New item" button beside it, for those who may add items. A new item is selected as soon as it is added. */
+export function ItemPicker({ value, onChange, label, title = "Item", placeholder }: { value: string; onChange: (id: string) => void; label: (i: Row) => string; title?: string; placeholder?: string }) {
+  const { D } = useData();
+  const { session } = useAuth();
+  const [adding, setAdding] = useState(false);
+  return (
+    <div className="flex items-end gap-2">
+      <div className="min-w-0 flex-1">
+        <Select label={title} value={value} onChange={onChange} placeholder={placeholder} options={[...D.store_item].sort((a, b) => a.name.localeCompare(b.name)).map((i) => ({ value: i.id, label: label(i) }))} />
+      </div>
+      {canAddItem(session!.roles) ? <Button kind="soft" onClick={() => setAdding(true)}>+ New item</Button> : null}
+      {adding ? <ItemDialog onClose={() => setAdding(false)} onCreated={onChange} /> : null}
+    </div>
+  );
+}
+
 /** New store item, or edit one. The rate is the Owner's. */
-export function ItemDialog({ itemId, onClose }: { itemId?: string; onClose: () => void }) {
+
+export function ItemDialog({ itemId, onClose, onCreated }: { itemId?: string; onClose: () => void; onCreated?: (id: string) => void }) {
   const { D, reload } = useData();
   const { session } = useAuth();
   const owner = session!.roles.includes("Owner");
@@ -187,15 +221,16 @@ export function ItemDialog({ itemId, onClose }: { itemId?: string; onClose: () =
   const set = (k: keyof typeof f) => (v: string) => setF((x) => ({ ...x, [k]: v }));
   const { busy, error, run } = useRun(reload);
 
+  const newItemId = it?.id ?? newId();
   const submit = async () => {
     if (await run(async () => {
       if (!f.name.trim()) throw new Error("Enter the name.");
       await push([{ table: "store_item", data: {
-        id: it?.id ?? newId(), name: f.name.trim(), kind: f.kind, code: f.code.trim() || null, unit: f.unit.trim() || "pc", min_qty: Number(f.min) || 0, location: f.loc.trim() || null,
+        id: newItemId, name: f.name.trim(), kind: f.kind, code: f.code.trim() || null, unit: f.unit.trim() || "pc", min_qty: Number(f.min) || 0, location: f.loc.trim() || null,
         ...(it ? {} : { qty: Number(f.inStore) || 0 }),
         ...(owner ? { rate: Number(f.rate) || 0 } : {}),
       } }]);
-    })) onClose();
+    })) { if (!it) onCreated?.(newItemId); onClose(); }
   };
 
   return (

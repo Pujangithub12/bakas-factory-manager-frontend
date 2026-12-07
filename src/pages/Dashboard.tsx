@@ -1,3 +1,4 @@
+import { seesMoney } from "../lib/roles";
 import { useEffect, useMemo, useState } from "react";
 import { CartesianGrid, Cell, Legend, Line, LineChart, Pie, PieChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { useNavigate } from "react-router-dom";
@@ -23,7 +24,7 @@ export default function Dashboard() {
   const { D, needDays } = useData();
   const { session } = useAuth();
   const navigate = useNavigate();
-  const isOwner = (session?.roles ?? []).includes("Owner");
+  const isOwner = seesMoney(session?.roles ?? []);
   const [personId, setPersonId] = useState<string | null>(null);
   const [ticketId, setTicketId] = useState<string | null>(null);
   const [period, setPeriod] = useState<PeriodKey>("today");

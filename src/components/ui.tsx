@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { cls } from "../lib/util";
 
 export function Button({ children, onClick, kind = "primary", disabled, small, type = "button" }: {
@@ -43,12 +43,18 @@ export function PinPad({ length = 6, onComplete }: { length?: number; onComplete
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
 
+  // Refs, so keys typed quickly one after another each see the digits before them.
+  const pinRef = useRef("");
+  const busyRef = useRef(false);
+  const show = (p: string) => { pinRef.current = p; setPin(p); };
+
   const press = async (d: string) => {
-    if (busy || pin.length >= length) return;
-    const next = pin + d;
+    if (busyRef.current || pinRef.current.length >= length) return;
+    const next = pinRef.current + d;
     setError("");
-    setPin(next);
+    show(next);
     if (next.length < length) return;
+    busyRef.current = true;
     setBusy(true);
     try {
       const msg = await onComplete(next);
@@ -56,16 +62,21 @@ export function PinPad({ length = 6, onComplete }: { length?: number; onComplete
     } catch (e) {
       setError(e instanceof Error ? e.message : "Something went wrong");
     } finally {
-      setPin("");
+      show("");
+      busyRef.current = false;
       setBusy(false);
     }
   };
-  const back = () => { if (!busy) { setError(""); setPin((p) => p.slice(0, -1)); } };
+  const back = () => { if (!busyRef.current) { setError(""); show(pinRef.current.slice(0, -1)); } };
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (/^\d$/.test(e.key)) press(e.key);
-      else if (e.key === "Backspace") back();
+      if (e.ctrlKey || e.altKey || e.metaKey) return;
+      // The physical key, so the top row and the number pad both work, with Num Lock off and on a Nepali layout too.
+      const code = /^(?:Digit|Numpad)(\d)$/.exec(e.code)?.[1];
+      const d = code ?? (/^\d$/.test(e.key) ? e.key : "०१२३४५६७८९".indexOf(e.key) >= 0 ? String("०१२३४५६७८९".indexOf(e.key)) : null);
+      if (d != null) { e.preventDefault(); press(d); }
+      else if (e.key === "Backspace" || e.key === "Delete") { e.preventDefault(); back(); }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
@@ -118,13 +129,13 @@ export const Label = ({ children }: { children: ReactNode }) => <span className=
 
 const input = "w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:border-brand-600 focus:outline-none focus:ring-1 focus:ring-brand-600";
 
-export function Field({ label, value, onChange, type = "text", placeholder, hint, disabled }: {
-  label: string; value: string; onChange: (v: string) => void; type?: string; placeholder?: string; hint?: string; disabled?: boolean;
+export function Field({ label, value, onChange, type = "text", placeholder, hint, disabled, list }: {
+  label: string; value: string; onChange: (v: string) => void; type?: string; placeholder?: string; hint?: string; disabled?: boolean; list?: string;
 }) {
   return (
     <label className="block">
       <Label>{label}</Label>
-      <input className={input} type={type} value={value} placeholder={placeholder} disabled={disabled} onChange={(e) => onChange(e.target.value)} />
+      <input className={input} type={type} value={value} placeholder={placeholder} disabled={disabled} list={list} onChange={(e) => onChange(e.target.value)} />
       {hint ? <span className="mt-1 block text-xs text-slate-500">{hint}</span> : null}
     </label>
   );

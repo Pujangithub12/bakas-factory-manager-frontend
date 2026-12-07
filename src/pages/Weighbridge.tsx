@@ -118,7 +118,7 @@ function PartyAdder({ table, onAdded }: { table: "supplier" | "buyer"; onAdded: 
 function TruckInModal({ onClose, onSaved }: { onClose: () => void; onSaved: () => void }) {
   const { D } = useData();
   const { session } = useAuth();
-  const [f, setF] = useState({ wbsn: "", vehicleNo: "", vehicleType: "Truck", driver: "", contact: "", supplierId: "", materialId: "", first: "", remarks: "", yardId: "" });
+  const [f, setF] = useState({ wbsn: "", vehicleNo: "", vehicleType: "Truck", driver: "", contact: "", supplierId: "", materialId: "", first: "", remarks: "", yardId: "", area: "" });
   const [m, setM] = useState<[string, string, string]>(["", "", ""]);
   const [touched, setTouched] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
@@ -142,6 +142,7 @@ function TruckInModal({ onClose, onSaved }: { onClose: () => void; onSaved: () =
           <Select label="Supplier" value={f.supplierId} onChange={set("supplierId")} options={D.supplier.map((s) => ({ value: s.id, label: s.name }))} />
           <PartyAdder table="supplier" onAdded={set("supplierId")} />
         </div>
+        <Field label="Collected area (optional)" value={f.area} onChange={set("area")} placeholder="Where the raw material was collected from" />
         <Select label="Material" value={f.materialId} onChange={(v) => { set("materialId")(v); setTouched(false); }} options={D.material.filter((x) => x.kind === "Raw").map((x) => ({ value: x.id, label: x.name }))} />
         {[0, 1, 2].map((i) => <Field key={i} label={`Moisture ${i + 1} (%)`} value={m[i]} onChange={(v) => setM((x) => { const n = [...x] as [string, string, string]; n[i] = v; return n; })} />)}
         <Select

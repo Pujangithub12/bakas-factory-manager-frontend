@@ -44,7 +44,7 @@ export default function Money() {
 
   return (
     <div>
-      <PageHeader title="Money" sub="Sales, production cost, margin, what to pay and what to collect. Only the Owner sees rupees anywhere in the system.">
+      <PageHeader title="Money" sub="Sales, production cost, margin, what to pay and what to collect. Only the Owner and the accountant see rupees anywhere in the system.">
         <Select value={period} onChange={(v) => setPeriod(v || "30d")} placeholder="Period" options={[{ value: "today", label: "Today" }, { value: "yesterday", label: "Yesterday" }, { value: "7d", label: "7 days" }, { value: "30d", label: "30 days" }, { value: "fy", label: "This fiscal year" }]} />
         <Link to="/prices"><Button kind="soft">Prices and rates</Button></Link>
       </PageHeader>

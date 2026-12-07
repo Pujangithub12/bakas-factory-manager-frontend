@@ -7,6 +7,7 @@ import { newId, push } from "../lib/api";
 import { toBS } from "../lib/nepali";
 import { DAY, cls } from "../lib/util";
 import { Button, ErrorText, Field, Modal, Select, useRun } from "./ui";
+import { VehicleEditor } from "../pages/Setup";
 import { num, onSiteMap, personName, rolesOf } from "../shared/rules";
 import { HOUR, dayKey, fmtDuration, fmtTime, nowIso, productionDayStart, shiftWindow, type Row } from "../shared/time";
 import { lastMeter, openSession, vehStats } from "../shared/vehicles";
@@ -20,11 +21,14 @@ const dec = (v: string) => {
 };
 
 export default function DriverPanel() {
-  const { D, needDays, patch } = useData();
+  const { D, needDays, patch, reload } = useData();
   const { session } = useAuth();
   const me = session!.person.id;
   const name = session!.person.full_name;
   const mgmt = session!.roles.some((r) => r === "Owner" || r === "Manager" || r === "Supervisor");
+  // Vehicles are a setup list: only the Owner and a Manager add them.
+  const canAdd = session!.roles.some((r) => r === "Owner" || r === "Manager");
+  const [adding, setAdding] = useState(false);
   const [sel, setSel] = useState<string | null>(null);
   const [panel, setPanel] = useState<null | "start" | "stop" | "fuel">(null);
   // Diesel use over 30 days needs the fills of 30 days.
@@ -89,17 +93,20 @@ export default function DriverPanel() {
           <h1 className="font-bold text-slate-900">Hello, {name}</h1>
           <p className="text-sm text-slate-500">Pick {mgmt ? "a" : "your"} vehicle. Start and stop work with the hour meter reading, and log every diesel fill.</p>
         </div>
-        <div className="flex gap-3">
+        <div className="flex flex-wrap items-center gap-3">
+          {canAdd ? <Button onClick={() => setAdding(true)}>Add vehicle</Button> : null}
           <span className={pill}>{date}{shift ? ` · ${shift}${/shift/i.test(shift) ? "" : " shift"}` : ""}</span>
           <span className={pill}>FY {fy}/{String((fy + 1) % 100).padStart(2, "0")}</span>
         </div>
       </div>
 
+      {adding ? <VehicleEditor row={null} onClose={() => setAdding(false)} onSaved={reload} /> : null}
+
       {!here ? <p className="mb-4 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">You are not checked in at the gate.</p> : null}
 
       {!v ? (
         <p className="rounded-xl border border-slate-200 bg-white p-6 text-center text-sm text-slate-500">
-          {mgmt ? "No vehicles set up. Add them in Setup lists." : "No vehicle is set up for you yet. The supervisor ticks your vehicles."}
+          {mgmt ? "No vehicles set up yet." : "No vehicle is set up for you yet. The supervisor ticks your vehicles."}
         </p>
       ) : (
         <>
@@ -210,7 +217,9 @@ function StartModal({ v, me, mgmt, last, onClose, save }: { v: Row; me: string; 
   const { session } = useAuth();
   const { busy, error, run } = useRun();
   const [meter, setMeter] = useState(last != null ? String(last) : "");
-  const [job, setJob] = useState(PURPOSES[0]);
+  // A vehicle can do several jobs in one go: tick each. They are saved together, in the list's order.
+  const [jobs, setJobs] = useState<string[]>([PURPOSES[0]]);
+  const toggle = (p: string) => setJobs((js) => (js.includes(p) ? js.filter((x) => x !== p) : [...js, p]));
   // Management starts work for a driver: those ticked for this vehicle come first.
   const ticked = (id: string) => D.driver_vehicle.some((o) => o.person_id === id && o.vehicle_id === v.id);
   const drivers = D.person
@@ -224,6 +233,8 @@ function StartModal({ v, me, mgmt, last, onClose, save }: { v: Row; me: string; 
       if (!driver) throw new Error("Choose the driver.");
       if (m == null) throw new Error("Enter the hour meter reading.");
       if (last != null && m < last) throw new Error(`The meter cannot be below the last reading (${f1(last)}).`);
+      if (!jobs.length) throw new Error("Choose at least one job.");
+      const job = PURPOSES.filter((p) => jobs.includes(p)).join(", ");
       await save("vehicle_session", { id: newId(), vehicle_id: v.id, driver_id: driver, started_at: nowIso(), stopped_at: null, meter_start: m, meter_end: null, job });
     });
 
@@ -231,12 +242,12 @@ function StartModal({ v, me, mgmt, last, onClose, save }: { v: Row; me: string; 
     <Modal title={`Start work · ${v.name}`} onClose={onClose}>
       <div className="space-y-3">
         {mgmt ? <Select label="Driver" value={driver} onChange={setDriver} options={drivers.map((p) => ({ value: p.id, label: p.full_name }))} placeholder="Choose the driver" /> : null}
-        <Field label="Hour meter now" value={meter} onChange={setMeter} hint={last != null ? `Last reading ${f1(last)} h` : undefined} />
+        <Field label="Hour/kilo meter now" value={meter} onChange={setMeter} hint={last != null ? `Last reading ${f1(last)} h` : undefined} />
         <div>
-          <div className="mb-1 text-sm font-semibold text-slate-700">Job</div>
+          <div className="mb-1 text-sm font-semibold text-slate-700">Job <span className="font-normal text-slate-500">(choose one or more)</span></div>
           <div className="flex flex-wrap gap-2">
             {PURPOSES.map((p) => (
-              <button key={p} onClick={() => setJob(p)} aria-pressed={job === p} className={cls("rounded-full border px-4 py-1.5 text-sm font-semibold", job === p ? "border-brand-700 bg-brand-700 text-white" : "border-slate-300 bg-white text-slate-700 hover:bg-slate-50")}>{p}</button>
+              <button key={p} onClick={() => toggle(p)} aria-pressed={jobs.includes(p)} className={cls("rounded-full border px-4 py-1.5 text-sm font-semibold", jobs.includes(p) ? "border-brand-700 bg-brand-700 text-white" : "border-slate-300 bg-white text-slate-700 hover:bg-slate-50")}>{p}</button>
             ))}
           </div>
         </div>

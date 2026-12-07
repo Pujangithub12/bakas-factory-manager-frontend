@@ -2,11 +2,12 @@ import { useEffect, useMemo, useState } from "react";
 import { useData } from "../lib/data";
 import { useAuth } from "../lib/auth";
 import DriverPanel from "../components/DriverPanel";
-import { Card, Select, Table, Td } from "../components/ui";
+import { Badge, Button, Card, Select, Table, Td } from "../components/ui";
+import { VehicleEditor } from "./Setup";
 import { DAY } from "../lib/util";
 import { num, personName } from "../shared/rules";
-import { fmtDateTime, fmtTime } from "../shared/time";
-import { vehStats } from "../shared/vehicles";
+import { fmtDateTime, fmtTime, type Row } from "../shared/time";
+import { lastMeter, openSession, vehStats } from "../shared/vehicles";
 
 const PERIODS = [{ value: "7d", label: "Last 7 days" }, { value: "30d", label: "Last 30 days" }, { value: "all", label: "All records" }];
 const ms = (v: any) => new Date(v).getTime();
@@ -21,7 +22,44 @@ export default function Vehicles() {
   return (
     <div className="space-y-8">
       <DriverPanel />
+      {mgmt ? <AllVehicles /> : null}
       {mgmt ? <Report /> : null}
+    </div>
+  );
+}
+
+/** Every vehicle the factory has. The Owner and a Manager can edit one. */
+function AllVehicles() {
+  const { D, reload } = useData();
+  const { session } = useAuth();
+  const canEdit = session!.roles.some((r) => r === "Owner" || r === "Manager");
+  const [editing, setEditing] = useState<Row | null>(null);
+  const list = [...D.vehicle].sort((a, b) => String(a.name).localeCompare(String(b.name)));
+
+  return (
+    <div>
+      <h2 className="mb-2 font-semibold">All vehicles ({list.length})</h2>
+      <Table head={["Name", "Type", "Registration", "Meter", "Last reading", "Now", "Drivers", ""]} empty="No vehicles set up yet.">
+        {list.map((v) => {
+          const km = v.meter === "km";
+          const last = lastMeter(D, v.id);
+          const open = openSession(D, v.id);
+          const drivers = D.driver_vehicle.filter((o) => o.vehicle_id === v.id).map((o) => personName(D, o.person_id));
+          return (
+            <tr key={v.id}>
+              <Td className="font-semibold">{v.name}</Td>
+              <Td>{v.type}</Td>
+              <Td>{v.reg_no ?? "—"}</Td>
+              <Td>{km ? "Kilometres" : "Hours"}</Td>
+              <Td>{last != null ? `${f1(last)} ${km ? "km" : "h"}` : "—"}</Td>
+              <Td>{open ? <Badge tone="good">Working · {personName(D, open.driver_id)}</Badge> : <Badge>Parked</Badge>}</Td>
+              <Td>{drivers.length ? drivers.join(", ") : <span className="text-slate-400">None ticked</span>}</Td>
+              <Td>{canEdit ? <Button small kind="ghost" onClick={() => setEditing(v)}>Edit</Button> : null}</Td>
+            </tr>
+          );
+        })}
+      </Table>
+      {editing ? <VehicleEditor row={editing} onClose={() => setEditing(null)} onSaved={reload} /> : null}
     </div>
   );
 }

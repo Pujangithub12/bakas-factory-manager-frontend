@@ -1,3 +1,4 @@
+import { seesMoney } from "../lib/roles";
 import { useEffect, useMemo, useState } from "react";
 import { useData } from "../lib/data";
 import { useAuth } from "../lib/auth";
@@ -14,7 +15,7 @@ export default function Electricity() {
   const { session } = useAuth();
   const [period, setPeriod] = useState("7d");
   const [adding, setAdding] = useState(false);
-  const owner = session!.roles.includes("Owner");
+  const owner = seesMoney(session!.roles);
   const { from, to } = useMemo(() => periodRange(period as "today" | "yesterday" | "7d" | "30d"), [period]);
   useEffect(() => needDays(Math.ceil((Date.now() - from.getTime()) / DAY) + 2), [from, needDays]);
   const a = from.getTime(), b = to.getTime();

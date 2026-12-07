@@ -1,3 +1,4 @@
+import { seesMoney } from "../lib/roles";
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { useData } from "../lib/data";
@@ -21,7 +22,7 @@ export default function Planning() {
   const { session } = useAuth();
   const dlg = usePmDialogs();
   const [targets, setTargets] = useState(false);
-  const owner = session!.roles.includes("Owner");
+  const owner = seesMoney(session!.roles);
   const admin = owner || session!.roles.includes("Manager");
 
   const now = Date.now();

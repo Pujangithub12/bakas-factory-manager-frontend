@@ -81,11 +81,11 @@ function ticketBase(D: Data, t: Truck, me: string) {
   return {
     id: newId(), wbsn, vehicle_type: t.vehicleType || null, vehicle_no: t.vehicleNo.trim(), driver_name: t.driver.trim() || null, driver_contact: t.contact.trim() || null,
     material_id: t.materialId, first_kg: first, first_at: nowIso(), second_kg: null, second_at: null, remarks: t.remarks.trim() || null, entered_by: me, out_by: null,
-    moisture_1: null, moisture_2: null, moisture_3: null, batch_id: null, challan_no: null, po_no: null, vcts_no: null, supplier_id: null, buyer_id: null,
+    moisture_1: null, moisture_2: null, moisture_3: null, batch_id: null, challan_no: null, po_no: null, vcts_no: null, supplier_id: null, buyer_id: null, collected_area: null,
   };
 }
 
-export async function truckIn(D: Data, me: string, t: Truck & { supplierId: string; yardId: string; moisture: [string, string, string] }) {
+export async function truckIn(D: Data, me: string, t: Truck & { supplierId: string; yardId: string; moisture: [string, string, string]; area?: string }) {
   const base = ticketBase(D, t, me);
   if (!t.supplierId) throw new Error("Choose the supplier");
   const moist = t.moisture.map((v) => (v.trim() === "" ? NaN : Number(v)));
@@ -100,7 +100,7 @@ export async function truckIn(D: Data, me: string, t: Truck & { supplierId: stri
     batch = { id: newId(), yard_id: t.yardId, seq, opened_at: now, closed_at: null, started_at: null, finished_at: null, started_by: null, finished_by: null };
     ops.push({ table: "yard_batch", data: batch });
   }
-  ops.push({ table: "weigh_ticket", data: { ...base, direction: "in", supplier_id: t.supplierId, moisture_1: moist[0], moisture_2: moist[1], moisture_3: moist[2], batch_id: batch.id } });
+  ops.push({ table: "weigh_ticket", data: { ...base, direction: "in", collected_area: t.area?.trim() || null, supplier_id: t.supplierId, moisture_1: moist[0], moisture_2: moist[1], moisture_3: moist[2], batch_id: batch.id } });
   const trucks = batchTickets(D, batch.id).length + 1;
   const full = !!yard.holds_trucks && trucks >= num(yard.holds_trucks);
   if (full) ops.push({ table: "yard_batch", data: { id: batch.id, closed_at: now } });

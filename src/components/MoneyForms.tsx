@@ -1,3 +1,4 @@
+import { seesMoney } from "../lib/roles";
 import { useState } from "react";
 import { useAuth } from "../lib/auth";
 import { useData } from "../lib/data";
@@ -15,7 +16,7 @@ export function BillModal({ ticket, onClose, onSaved }: { ticket: Row; onClose: 
   const { D } = useData();
   const { session } = useAuth();
   const B = billOf(D, ticket.id);
-  const owner = session!.roles.includes("Owner");
+  const owner = seesMoney(session!.roles);
   const locked = !!B && B.rate == null && !owner;
   const [f, setF] = useState({
     no: B?.bill_no ?? String(ticket.challan_no ?? "").split("/").pop() ?? "",
@@ -79,7 +80,7 @@ export function BillModal({ ticket, onClose, onSaved }: { ticket: Row; onClose: 
 export function PaymentModal({ dir, payment, onClose, onSaved }: { dir: "paid" | "received"; payment?: Row; onClose: () => void; onSaved: () => void }) {
   const { D } = useData();
   const { session } = useAuth();
-  const owner = session!.roles.includes("Owner");
+  const owner = seesMoney(session!.roles);
   const list = dir === "paid" ? D.supplier : D.buyer;
   const bal = owner ? balances(D, dir === "paid" ? "in" : "out") : {};
   const [f, setF] = useState({
@@ -103,7 +104,7 @@ export function PaymentModal({ dir, payment, onClose, onSaved }: { dir: "paid" |
         <Field label="Cheque or transfer no." value={f.ref} onChange={set("ref")} />
         <Field label="Date and time" type="datetime-local" value={f.at} onChange={set("at")} />
       </div>
-      {!owner ? <p className="mt-2 text-xs text-slate-500">You can change this entry for 7 days. Balances are for the Owner.</p> : null}
+      {!owner ? <p className="mt-2 text-xs text-slate-500">You can change this entry for 7 days. Balances are for the Owner and the accountant.</p> : null}
       <div className="mt-3 space-y-3">
         <ErrorText text={error} />
         <div className="flex justify-end gap-2">

@@ -1,14 +1,16 @@
+import { seesMoney } from "../lib/roles";
 import { useState } from "react";
 import { useData } from "../lib/data";
 import { useAuth } from "../lib/auth";
 import { Button, Field, Modal, PageHeader, Select, Table, Td } from "../components/ui";
 import { Fig, IssueDialog, ItemDialog, ReceiveDialog, ReturnDialog, qty } from "../components/StoreDialogs";
 import { NewPRDialog } from "../components/PurchaseDialogs";
+import Dispatch from "../components/Dispatch";
 import { rs, rsK } from "../shared/money";
 import { KINDS, itemName, num, outCount, personName, toolsOut } from "../shared/rules";
 import { DAY, fmtDateTime, fmtTime, productionDayStart, type Row } from "../shared/time";
 
-type Tab = "out" | "stock" | "log";
+type Tab = "out" | "stock" | "log" | "dispatch";
 type Dlg = { k: "issue" | "receive" | "item" | "request"; id?: string } | { k: "return"; move: Row } | { k: "history"; id: string } | null;
 
 /** Time, with the day added when it was before this production day began. */
@@ -23,7 +25,7 @@ export default function Store() {
   const { session } = useAuth();
   const roles = session!.roles;
   const canStore = roles.some((r) => ["Store", "Owner", "Manager", "Supervisor"].includes(r));
-  const money = roles.includes("Owner");
+  const money = seesMoney(roles);
   const [tab, setTab] = useState<Tab>("out");
   const [q, setQ] = useState("");
   const [kind, setKind] = useState("");
@@ -61,7 +63,7 @@ export default function Store() {
       ) : null}
 
       <div className="flex gap-1 border-b border-slate-200" role="tablist">
-        {([["out", "Tools out"], ["stock", "Stock"], ["log", "Movements"]] as [Tab, string][]).map(([k, l]) => (
+        {([["out", "Tools out"], ["stock", "Stock"], ["log", "Movements"], ["dispatch", "Dispatch"]] as [Tab, string][]).map(([k, l]) => (
           <button key={k} role="tab" aria-selected={tab === k} onClick={() => setTab(k)}
             className={`-mb-px border-b-2 px-4 py-2 text-sm font-semibold ${tab === k ? "border-brand-700 text-brand-800" : "border-transparent text-slate-500 hover:text-slate-800"}`}>{l}</button>
         ))}
@@ -118,6 +120,8 @@ export default function Store() {
           </Table>
         </>
       ) : null}
+
+      {tab === "dispatch" ? <Dispatch /> : null}
 
       {tab === "log" ? (
         <Table head={["When", "Item", "Movement", "Qty", "Person", "By", "Note"]} empty="No movements yet.">

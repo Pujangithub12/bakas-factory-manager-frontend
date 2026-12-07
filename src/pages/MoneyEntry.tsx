@@ -29,7 +29,7 @@ export default function MoneyEntry() {
 
   return (
     <div>
-      <PageHeader title="Money entry" sub="Enter bills and payments from the books. You can change your own entries for 7 days. Totals and balances are for the Owner.">
+      <PageHeader title="Money entry" sub="Enter bills and payments from the books. You can change your own entries for 7 days. Totals and balances are for the Owner and the accountant.">
         <Button onClick={() => setPay({ dir: "paid" })}>Payment to a supplier</Button>
         <Button onClick={() => setPay({ dir: "received" })}>Money received from a buyer</Button>
       </PageHeader>

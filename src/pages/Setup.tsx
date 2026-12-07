@@ -38,15 +38,6 @@ const ENTITIES: Entity[] = [
     ],
   },
   {
-    key: "vehicles", title: "Vehicles", table: "vehicle", columns: ["name", "type", "reg_no", "meter"],
-    fields: [
-      { key: "name", label: "Name", kind: "text", required: true, hint: "Vehicles whose diesel is tracked. Drivers are ticked per vehicle on Shift & crew." },
-      { key: "type", label: "Type", kind: "select", options: ["JCB", "Tractor", "Loader", "Truck", "Other"], required: true },
-      { key: "reg_no", label: "Registration", kind: "text" },
-      { key: "meter", label: "Meter (hours = hour meter, km = odometer)", kind: "select", options: ["hours", "km"], required: true },
-    ],
-  },
-  {
     key: "yards", title: "Yards", table: "yard", columns: ["name", "letter", "holds_trucks"],
     fields: [
       { key: "name", label: "Name", kind: "text", required: true },
@@ -101,6 +92,17 @@ const ENTITIES: Entity[] = [
   },
 ];
 
+/** Vehicles are added and edited on the Vehicles & fuel page, with the same form as the other lists. */
+const VEHICLES: Entity = {
+  key: "vehicles", title: "Vehicles", table: "vehicle", columns: ["name", "type", "reg_no", "meter"],
+  fields: [
+    { key: "name", label: "Name", kind: "text", required: true, hint: "Vehicles whose diesel is tracked. Drivers are ticked per vehicle on the phone, under Shift & crew." },
+    { key: "type", label: "Type", kind: "select", options: ["JCB", "Tractor", "Loader", "Truck", "Other"], required: true },
+    { key: "reg_no", label: "Registration", kind: "text" },
+    { key: "meter", label: "Meter (hours = hour meter, km = odometer)", kind: "select", options: ["hours", "km"], required: true },
+  ],
+};
+
 const timeText = (v: string) => { const d = new Date(v); return `${String(d.getUTCHours()).padStart(2, "0")}:${String(d.getUTCMinutes()).padStart(2, "0")}`; };
 
 export default function Setup() {
@@ -147,6 +149,11 @@ function ListEditor({ entity }: { entity: Entity }) {
       {editing ? <RowEditor entity={entity} row={editing === "new" ? null : editing} onClose={() => setEditing(null)} onSaved={reload} /> : null}
     </div>
   );
+}
+
+/** Add a vehicle (no row) or edit one. Owner and Manager only (the server checks). */
+export function VehicleEditor({ row, onClose, onSaved }: { row: Row | null; onClose: () => void; onSaved: () => void }) {
+  return <RowEditor entity={VEHICLES} row={row} onClose={onClose} onSaved={onSaved} />;
 }
 
 function RowEditor({ entity, row, onClose, onSaved }: { entity: Entity; row: Row | null; onClose: () => void; onSaved: () => void }) {

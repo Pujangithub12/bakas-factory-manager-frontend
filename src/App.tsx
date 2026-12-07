@@ -35,14 +35,15 @@ import PurchaseRequests from "./pages/PurchaseRequests";
 import Planning from "./pages/Planning";
 
 const MGMT = ["Owner", "Manager", "Supervisor"];
-/** `group`: shown inside a folding section of the side bar with that name. */
-type Page = { path: string; label: string; roles: readonly string[]; el: ReactElement; need?: (D: Data, id: string, roles: string[]) => boolean; group?: string };
+/** `group`: shown inside a folding section of the side bar with that name.
+ *  `via`: no side bar link for someone who has that other page, because they reach this one from there. */
+type Page = { path: string; label: string; roles: readonly string[]; el: ReactElement; need?: (D: Data, id: string, roles: string[]) => boolean; group?: string; via?: string };
 const PAGES: Page[] = [
-  { path: "/dashboard", label: "Dashboard", roles: ["Owner", "Manager"], el: <Dashboard /> },
+  { path: "/dashboard", label: "Dashboard", roles: ["Owner", "Manager", "Accountant"], el: <Dashboard /> },
   { path: "/crew", label: "Shift & crew", roles: MGMT, el: <Crew />, group: "Management" },
-  { path: "/machines", label: "Machines", roles: MGMT, el: <Machines />, group: "Management" },
-  { path: "/log-sheets", label: "Log sheets", roles: MGMT, el: <LogSheets />, group: "Management" },
-  { path: "/machine-details", label: "Machine details", roles: ["Owner", "Manager", "Supervisor", "Fitter"], el: <MachineDetails /> },
+  { path: "/machines", label: "Machines", roles: ["Operator", ...MGMT], el: <Machines />, group: "Management" },
+  { path: "/log-sheets", label: "Log sheets", roles: ["Operator", ...MGMT], el: <LogSheets />, group: "Management" },
+  { path: "/machine-details", label: "Machine details", roles: ["Owner", "Manager", "Supervisor", "Fitter", "Operator"], el: <MachineDetails />, via: "/machines" },
   { path: "/weighbridge", label: "Weighbridge", roles: ["Weighbridge", "Owner", "Manager"], el: <Weighbridge />, group: "Weighbridge" },
   { path: "/yards", label: "Yards & batches", roles: MGMT, el: <Yards />, group: "Weighbridge" },
   { path: "/gate", label: "Security", roles: ["Security", ...MGMT], el: <Gate /> },
@@ -50,17 +51,16 @@ const PAGES: Page[] = [
   { path: "/attendance", label: "Attendance", roles: ROLE_LIST, el: <Attendance />, need: (D, id, roles) => attendanceAccess(D, id, roles) !== "none" },
   { path: "/locations", label: "Locations", roles: ["Owner"], el: <Locations /> },
   { path: "/jobs", label: "Maintenance jobs", roles: ["Fitter", ...MGMT], el: <Jobs /> },
-  { path: "/money", label: "Money", roles: ["Owner"], el: <Money />, group: "Finance" },
-  { path: "/money-entry", label: "Money entry", roles: ["Owner", "Manager"], el: <MoneyEntry /> },
-  { path: "/prices", label: "Prices and rates", roles: ["Owner"], el: <Prices /> },
-  { path: "/lab", label: "Lab", roles: ["Weighbridge", "Owner", "Manager", "Supervisor"], el: <Lab />, group: "Lab" },
-  { path: "/lab-purchase-requests", label: "Purchase requests", roles: ["Weighbridge", "Owner", "Manager", "Supervisor"], el: <PurchaseRequests />, group: "Lab" },
+  { path: "/money", label: "Money", roles: ["Owner", "Accountant"], el: <Money />, group: "Finance" },
+  { path: "/money-entry", label: "Money entry", roles: ["Owner", "Manager", "Accountant"], el: <MoneyEntry />, group: "Finance" },
+  { path: "/prices", label: "Prices and rates", roles: ["Owner"], el: <Prices />, group: "Finance" },
+  { path: "/lab", label: "Lab", roles: ["Weighbridge", "Owner", "Manager", "Supervisor"], el: <Lab /> },
   { path: "/electricity", label: "Electricity", roles: MGMT, el: <Electricity /> },
   { path: "/alerts", label: "Alerts", roles: ["Owner", "Manager", "Supervisor", "Operator", "Security", "Fitter", "Store", "Weighbridge"], el: <Alerts /> },
   { path: "/vehicles", label: "Vehicles & fuel", roles: ["Driver", ...MGMT], el: <Vehicles /> },
   { path: "/phone-app", label: "Phone app", roles: ["Owner", "Manager"], el: <PhoneApp /> },
-  { path: "/store", label: "Store", roles: ["Store", "Fitter", "Owner", "Manager", "Supervisor"], el: <Store />, group: "Store" },
-  { path: "/purchase-requests", label: "Purchase requests", roles: ROLE_LIST, el: <PurchaseRequests />, group: "Store" },
+  { path: "/store", label: "Store", roles: ["Store", "Fitter", "Owner", "Manager", "Supervisor", "Accountant"], el: <Store /> },
+  { path: "/purchase-requests", label: "Purchase requests", roles: ROLE_LIST, el: <PurchaseRequests /> },
   { path: "/planning", label: "Planning", roles: MGMT, el: <Planning /> },
   { path: "/users", label: "Users & roles", roles: ["Owner", "Manager"], el: <Users /> },
   { path: "/setup", label: "Setup lists", roles: ["Owner", "Manager"], el: <Setup /> },
@@ -132,7 +132,7 @@ export default function App() {
           </div>
         </div>
         <nav className="side-scroll -mr-3 flex-1 space-y-1 overflow-y-auto pr-3">
-          {menu(allowed).map((m) => ("page" in m ? <NavItem key={m.page.path} p={m.page} /> : <NavGroup key={m.name} name={m.name} pages={m.pages} />))}
+          {menu(allowed.filter((p) => !allowed.some((x) => x.path === p.via))).map((m) => ("page" in m ? <NavItem key={m.page.path} p={m.page} /> : <NavGroup key={m.name} name={m.name} pages={m.pages} />))}
         </nav>
         <div className="mt-4 border-t border-brand-800 pt-4 text-sm">
           <div className="font-semibold">{session.person.full_name}</div>

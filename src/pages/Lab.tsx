@@ -83,7 +83,7 @@ function LabModal({ ticket, onClose, onSaved }: { ticket: Row; onClose: () => vo
   const isIn = ticket.direction === "in";
   const [method, setMethod] = useState<string>(L?.method ?? (isIn ? "oven" : "meter"));
   const s = (v: unknown) => (v == null ? "" : String(num(v)));
-  const [f, setF] = useState({ m0: s(L?.reading_1), m1: s(L?.reading_2), m2: s(L?.reading_3), ow: s(L?.oven_wet_g), od: s(L?.oven_dry_g), aw: s(L?.ash_sample_g), aa: s(L?.ash_left_g) });
+  const [f, setF] = useState({ m0: s(L?.reading_1), m1: s(L?.reading_2), m2: s(L?.reading_3), ow: s(L?.oven_wet_g), od: s(L?.oven_dry_g), aw: s(L?.ash_sample_g), aa: s(L?.ash_left_g), bd: s(L?.bulk_density), cv: s(L?.calorific_kcal) });
   const set = (k: keyof typeof f) => (v: string) => setF((x) => ({ ...x, [k]: v.replace(/[^\d.]/g, "") }));
   const { busy, error, run } = useRun(onSaved);
 
@@ -115,6 +115,11 @@ function LabModal({ ticket, onClose, onSaved }: { ticket: Row; onClose: () => vo
       <p className="mt-2 rounded-lg bg-brand-50 px-3 py-2 text-sm text-brand-800">{preview}</p>
       <h3 className="mb-1 mt-3 text-xs font-semibold uppercase text-slate-500">Ash (optional, muffle furnace)</h3>
       <div className="grid gap-3 md:grid-cols-2"><Field label="Sample (g)" value={f.aw} onChange={set("aw")} /><Field label="Ash left (g)" value={f.aa} onChange={set("aa")} /></div>
+      <h3 className="mb-1 mt-3 text-xs font-semibold uppercase text-slate-500">Bulk density and calorific value (optional)</h3>
+      <div className="grid gap-3 md:grid-cols-2">
+        <Field label="Bulk density (kg/m³)" value={f.bd} onChange={set("bd")} placeholder="e.g. 650" />
+        <Field label="Calorific value (kcal/kg)" value={f.cv} onChange={(v) => setF((x) => ({ ...x, cv: v.replace(/\D/g, "") }))} placeholder="e.g. 4200" />
+      </div>
       {isIn ? <p className="mt-2 text-xs text-slate-500">The lab result replaces the pin readings when the supplier's moisture deduction is worked out.</p> : null}
       <div className="mt-3 space-y-3">
         <ErrorText text={error} />
@@ -125,11 +130,15 @@ function LabModal({ ticket, onClose, onSaved }: { ticket: Row; onClose: () => vo
               const c = calc();
               const aw = f.aw === "" ? null : Number(f.aw), aa = f.aa === "" ? null : Number(f.aa);
               if (aw != null && aa != null && (!(aw > 0) || aa < 0 || aa > aw)) throw new Error("The ash left must be less than the sample");
+              const bd = f.bd === "" ? null : Number(f.bd), cv = f.cv === "" ? null : Number(f.cv);
+              if (bd != null && !(bd > 0 && bd < 2000)) throw new Error("Bulk density is in kg/m³, between 1 and 2000");
+              if (cv != null && !(cv > 0 && cv < 10000)) throw new Error("Calorific value is in kcal/kg, between 1 and 9999");
               const n = D.lab_test.reduce((m, x) => Math.max(m, Number(/(\d+)$/.exec(x.report_no)?.[1] ?? 500)), 500) + 1;
               await push([{ table: "lab_test", data: {
                 id: L?.id ?? newId(), report_no: L?.report_no ?? `LR-${String(n).padStart(4, "0")}`, ticket_id: ticket.id, method,
                 reading_1: c.r[0], reading_2: c.r[1], reading_3: c.r[2], oven_wet_g: method === "oven" ? Number(f.ow) : null, oven_dry_g: method === "oven" ? Number(f.od) : null,
                 moisture_pct: Math.round(c.avg * 10) / 10, ash_sample_g: aw, ash_left_g: aa, ash_pct: aw != null && aa != null ? Math.round((aa / aw) * 1000) / 10 : null,
+                bulk_density: bd == null ? null : Math.round(bd * 10) / 10, calorific_kcal: cv,
               } }]);
             });
             if (ok) onClose();
@@ -158,6 +167,8 @@ function ReportModal({ ticket, onClose }: { ticket: Row; onClose: () => void }) 
           <tbody>
             <tr><td className="px-2 py-1">Moisture{L.method === "oven" ? ` (wet ${num(L.oven_wet_g)} g, dry ${num(L.oven_dry_g)} g)` : ""}</td><td className="px-2 py-1 font-bold">{num(L.moisture_pct).toFixed(1)}%</td><td className="px-2 py-1">{METHODS[L.method]}</td></tr>
             {L.ash_pct != null ? <tr><td className="px-2 py-1">Ash</td><td className="px-2 py-1">{num(L.ash_pct)}%</td><td className="px-2 py-1">Muffle furnace</td></tr> : null}
+            {L.bulk_density != null ? <tr><td className="px-2 py-1">Bulk density</td><td className="px-2 py-1">{num(L.bulk_density)} kg/m³</td><td className="px-2 py-1">Measuring box and scale</td></tr> : null}
+            {L.calorific_kcal != null ? <tr><td className="px-2 py-1">Calorific value (GCV)</td><td className="px-2 py-1">{num(L.calorific_kcal).toLocaleString("en-IN")} kcal/kg</td><td className="px-2 py-1">Bomb calorimeter</td></tr> : null}
           </tbody>
         </table>
         <div className="grid grid-cols-3 gap-4 pt-8 text-center text-xs text-slate-500"><div className="border-t pt-1">Tested by</div><div className="border-t pt-1">Checked by</div><div className="border-t pt-1">Quality in-charge</div></div>

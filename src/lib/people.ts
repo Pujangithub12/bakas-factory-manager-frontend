@@ -21,5 +21,5 @@ export function grantFrom(list: PeopleList, personId: string, roles: string[]): 
 /** Someone given access may change workers and people below them, never the Owner or someone at or above their own level. */
 export function mayTouch(actorId: string, actorRoles: string[], targetId: string, targetRoles: string[]) {
   if (actorRoles.includes("Owner") || actorId === targetId) return true;
-  return !targetRoles.includes("Owner") && (rank(targetRoles) === 0 || rank(actorRoles) > rank(targetRoles));
+  return !targetRoles.includes("Owner") && !targetRoles.includes("Accountant") && (rank(targetRoles) === 0 || rank(actorRoles) > rank(targetRoles));
 }

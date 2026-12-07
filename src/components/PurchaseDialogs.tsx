@@ -1,10 +1,11 @@
 // Dialogs for purchase requests: new request, mark ordered, reject, receive several lines.
+import { seesMoney } from "../lib/roles";
 import { useState } from "react";
 import { useAuth } from "../lib/auth";
 import { useData } from "../lib/data";
 import { newId, push } from "../lib/api";
-import { Field, Label, Modal, Select, useRun } from "./ui";
-import { DialogFooter, Radios, Sub, decimal, qty } from "./StoreDialogs";
+import { Button, Field, Label, Modal, Select, useRun } from "./ui";
+import { DialogFooter, ItemDialog, Radios, Sub, canAddItem, decimal, qty } from "./StoreDialogs";
 import { isoToInput } from "../lib/util";
 import { itemName, nextPrNo, num, prLines, prText, round2 } from "../shared/rules";
 import { DAY, fmtDateTime, nowIso, type Row } from "../shared/time";
@@ -31,6 +32,20 @@ export function NewPRDialog({ itemId, onClose }: { itemId?: string; onClose: () 
   const { busy, error, run } = useRun(reload);
   const set = (i: number, patch: Partial<Line>) => setLines((l) => l.map((x, n) => (n === i ? { ...x, ...patch } : x)));
   const items = [...D.store_item].sort((a, b) => a.name.localeCompare(b.name));
+  const pickItem = (i: number, id: string) => setLines((ls) => ls.map((x, n) => (n === i ? { ...x, itemId: id, unit: D.store_item.find((s) => s.id === id)?.unit ?? x.unit } : x)));
+  const addItem = canAddItem(session!.roles);
+  const [adding, setAdding] = useState(false);
+  /** A newly added item goes into the first empty row, or a new row if all are used. */
+  const addNew = (id: string) => setLines((ls) => {
+    const unit = D.store_item.find((s) => s.id === id)?.unit ?? "";
+    const i = ls.findIndex((x) => !x.itemId && !x.desc.trim() && !x.q);
+    const row = { itemId: id, desc: "", q: "", unit };
+    return i < 0 ? [...ls, row] : ls.map((x, n) => (n === i ? row : x));
+  });
+  // Spreadsheet-style rows: thin borders, inputs filling each cell.
+  const th = "border border-slate-300 bg-slate-100 px-2 py-1.5 text-left text-xs font-semibold uppercase tracking-wide text-slate-600";
+  const td = "border border-slate-300 p-0";
+  const cell = "w-full min-w-0 bg-white px-2 py-2 outline-none focus:bg-brand-50 focus:ring-2 focus:ring-inset focus:ring-brand-600";
 
   const submit = async () => {
     if (await run(async () => {
@@ -53,16 +68,47 @@ export function NewPRDialog({ itemId, onClose }: { itemId?: string; onClose: () 
     <Modal title="New purchase request" onClose={onClose} wide>
       <Sub>Say what is needed, how many and by when.</Sub>
       <div className="space-y-4">
-        {lines.map((l, i) => (
-          <div key={i} className="grid gap-3 rounded-lg bg-slate-50 p-3 md:grid-cols-2">
-            <Select label={`Item ${i + 1}${i ? " (optional)" : ""}`} value={l.itemId} placeholder="Not a store item: write it"
-              onChange={(v) => { const it = D.store_item.find((x) => x.id === v); set(i, { itemId: v, unit: it?.unit ?? l.unit }); }}
-              options={items.map((x) => ({ value: x.id, label: x.name }))} />
-            <Field label="Or describe it" value={l.desc} onChange={(v) => set(i, { desc: v })} placeholder="e.g. Safety helmets" />
-            <Field label="Quantity" value={l.q} onChange={(v) => set(i, { q: decimal(v) })} />
-            <Field label="Unit" value={l.unit} onChange={(v) => set(i, { unit: v })} />
-          </div>
-        ))}
+        <div className="overflow-x-auto">
+          {addItem ? (
+            <div className="mb-2 flex items-center justify-between gap-2">
+              <span className="text-xs text-slate-500">Not in the list? Add it to the store first.</span>
+              <Button kind="soft" small onClick={() => setAdding(true)}>+ New item</Button>
+            </div>
+          ) : null}
+          <table className="w-full border-collapse text-sm">
+            <thead>
+              <tr>
+                <th className={`${th} w-10`}>#</th>
+                <th className={th}>Store item</th>
+                <th className={th}>Or describe it</th>
+                <th className={`${th} w-28`}>Quantity</th>
+                <th className={`${th} w-24`}>Unit</th>
+                <th className={`${th} w-10`} />
+              </tr>
+            </thead>
+            <tbody>
+              {lines.map((l, i) => (
+                <tr key={i}>
+                  <td className={`${td} text-center text-slate-500`}>{i + 1}</td>
+                  <td className={td}>
+                    <select value={l.itemId} onChange={(e) => pickItem(i, e.target.value)} className={cell} aria-label={`Item ${i + 1}`}>
+                      <option value="">Not a store item: write it</option>
+                      {items.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
+                    </select>
+                  </td>
+                  <td className={td}><input value={l.desc} onChange={(e) => set(i, { desc: e.target.value })} placeholder={l.itemId ? "" : "e.g. Safety helmets"} className={cell} aria-label={`Describe item ${i + 1}`} /></td>
+                  <td className={td}><input value={l.q} onChange={(e) => set(i, { q: decimal(e.target.value) })} inputMode="decimal" className={`${cell} text-right`} aria-label={`Quantity ${i + 1}`} /></td>
+                  <td className={td}><input value={l.unit} onChange={(e) => set(i, { unit: e.target.value })} className={cell} aria-label={`Unit ${i + 1}`} /></td>
+                  <td className={`${td} text-center`}>
+                    {lines.length > 1 ? <button type="button" onClick={() => setLines((ls) => ls.filter((_, n) => n !== i))} title="Remove this row" className="px-2 text-lg leading-none text-slate-400 hover:text-red-600">×</button> : null}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          <button type="button" onClick={() => setLines((ls) => [...ls, { ...blank }])} className="mt-2 text-sm font-semibold text-brand-700 hover:underline">+ Add row</button>
+          {adding ? <ItemDialog onClose={() => setAdding(false)} onCreated={addNew} /> : null}
+        </div>
         <Field label="Why it is needed" value={reason} onChange={setReason} />
         <div className="grid gap-3 md:grid-cols-2">
           <Field label="Need by" type="date" value={needBy} onChange={setNeedBy} />
@@ -78,7 +124,7 @@ export function NewPRDialog({ itemId, onClose }: { itemId?: string; onClose: () 
 export function OrderDialog({ pr, onClose }: { pr: Row; onClose: () => void }) {
   const { D, reload } = useData();
   const { session } = useAuth();
-  const owner = session!.roles.includes("Owner");
+  const owner = seesMoney(session!.roles);
   const [vendor, setVendor] = useState("");
   const [exp, setExp] = useState(dateIn(3));
   const [amount, setAmount] = useState("");

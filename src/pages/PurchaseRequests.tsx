@@ -1,4 +1,5 @@
 // Purchase requests: anyone asks; the Owner or a Manager approves or rejects; the store orders and receives.
+import { seesMoney } from "../lib/roles";
 import { useEffect, useState } from "react";
 import { useData } from "../lib/data";
 import { useAuth } from "../lib/auth";
@@ -36,7 +37,7 @@ function useAccess() {
     me: session!.person.id,
     approve: hasRole(roles, "Owner", "Manager"),
     store: hasRole(roles, "Store", "Owner", "Manager", "Supervisor"),
-    owner: roles.includes("Owner"),
+    owner: seesMoney(roles),
   };
 }
 
