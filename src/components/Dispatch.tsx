@@ -1,4 +1,4 @@
-// The Store page's Dispatch tab: raw material trucks that came in, from the weighbridge records.
+// The Store page's Received tab: raw material trucks that came in, from the weighbridge records.
 import { useEffect, useMemo, useState } from "react";
 import { useData } from "../lib/data";
 import { useAuth } from "../lib/auth";

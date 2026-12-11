@@ -11,6 +11,8 @@ export class ApiError extends Error {
 
 let onUnauthorized: () => void = () => {};
 export const setUnauthorizedHandler = (f: () => void) => { onUnauthorized = f; };
+/** For loads made without api(): the sign-in was refused, so sign out. */
+export const signedOut = () => onUnauthorized();
 
 export async function api<T>(path: string, opts: { body?: unknown; method?: string } = {}): Promise<T> {
   const token = localStorage.getItem("token");

@@ -1,7 +1,7 @@
 import { useEffect, useState, type ReactElement } from "react";
 import { NavLink, Navigate, Route, Routes, useLocation, useNavigate } from "react-router-dom";
 import { useAuth } from "./lib/auth";
-import { useData } from "./lib/data";
+import { useData, useDataStatus } from "./lib/data";
 import { cls } from "./lib/util";
 import { Button, Logo } from "./components/ui";
 import { fmtTime } from "./shared/time";
@@ -114,9 +114,22 @@ function menu(pages: Page[]): MenuEntry[] {
   return out.sort((a, b) => top(a) - top(b) || byName(a.name, b.name));
 }
 
+/** "Updated 14:45" and the Refresh button. On its own, so a refresh starting and ending redraws only this, not the page. */
+function LoadStatus() {
+  const { reload } = useData();
+  const { loadedAt, loading, error } = useDataStatus();
+  return (
+    <>
+      {error ? <span className="font-semibold text-red-700">{error}</span> : null}
+      <span>{loadedAt ? `Updated ${fmtTime(loadedAt.toISOString())}` : "Loading..."}</span>
+      <Button kind="ghost" small onClick={reload} disabled={loading}>{loading ? "Refreshing..." : "Refresh"}</Button>
+    </>
+  );
+}
+
 export default function App() {
   const { session, signOut } = useAuth();
-  const { D, loadedAt, loading, error, reload } = useData();
+  const { D } = useData();
   if (!session) return <Login />;
 
   const allowed = PAGES.filter((p) => p.roles.some((r) => session.roles.includes(r)) && (!p.need || p.need(D, session.person.id, session.roles)));
@@ -143,9 +156,7 @@ export default function App() {
 
       <div className="min-w-0 flex-1">
         <div className="no-print flex items-center justify-end gap-3 border-b border-slate-200 bg-white px-6 py-2 text-xs text-slate-500">
-          {error ? <span className="font-semibold text-red-700">{error}</span> : null}
-          <span>{loadedAt ? `Updated ${fmtTime(loadedAt.toISOString())}` : "Loading..."}</span>
-          <Button kind="ghost" small onClick={reload} disabled={loading}>{loading ? "Refreshing..." : "Refresh"}</Button>
+          <LoadStatus />
         </div>
         <main className="p-6">
           {allowed.length === 0 ? (
