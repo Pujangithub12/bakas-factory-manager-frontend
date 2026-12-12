@@ -10,7 +10,7 @@ import PeriodPicker, { defaultPeriod, periodRange, type Period } from "./PeriodP
 import TruckCharts from "./TruckCharts";
 import { Button, ErrorText, Modal } from "./ui";
 import { downloadXlsx } from "../lib/excelOut";
-import { readDate, readKg, readSheetFile, type ImportRow } from "../lib/importSheet";
+import { headerFields, readDate, readKg, readSheetFile, type ImportRow } from "../lib/importSheet";
 import { personName, ticketNet } from "../shared/rules";
 import { briquetteId, pelletId } from "../shared/money";
 import { DAY, dayKey, nowIso, type Row } from "../shared/time";
@@ -202,7 +202,7 @@ export default function DispatchSheet({ kind }: { kind: "pellet" | "briquette" }
     }
     if (col === "day") {
       const k = dayOf(value);
-      if (k === undefined) { setError("Write the date in Nepali as 2083-08-25 (year-month-day)."); return; }
+      if (k === undefined) { setError("Date not understood. Write it in Nepali as 2083-08-25 or 25-8-083 (day-month-year)."); return; }
       if (k === line.vals.day) return;
       if (k && k > dayKey()) setNotice(`Check the date: ${fmtDay(k, "np")} (${fmtDay(k, "en")}) is after today.`);
       v = k;
@@ -219,13 +219,18 @@ export default function DispatchSheet({ kind }: { kind: "pellet" | "briquette" }
     if (!canEdit) return;
     setError(""); setNotice("");
     const grid = text.split("\n").map((l) => l.split("\t"));
+    // A block copied with its heading row goes in by column name, whichever cell it is pasted into; columns the sheet does not have
+    // (Month, S.N.) are left out.
+    const head = headerFields(grid[0]);
+    if (head) grid.shift();
+    if (!grid.length) return;
     const out: { key: string; row: Row }[] = [];
     let bad = 0, badKg = 0, added = 0, future = 0;
     grid.forEach((cells, i) => {
       const changes: Partial<Record<Col, string | number | null>> = {};
       const line = shown[r + i];
       cells.forEach((raw, j) => {
-        const col = COLS[c + j]?.key;
+        const col = head ? head[j] : COLS[c + j]?.key;
         if (!col) return;
         if (line && locked(line, col)) return;
         if (col === "net_kg") {
@@ -234,7 +239,8 @@ export default function DispatchSheet({ kind }: { kind: "pellet" | "briquette" }
           else changes.net_kg = n;
         } else if (col === "day") {
           const k = dayOf(raw);
-          if (k === undefined) bad++;
+          // Not understood: an existing row keeps its date; a new row is left without one, not given today's.
+          if (k === undefined) { bad++; if (!line) changes.day = null; }
           else changes.day = k;
         } else changes[col] = raw.trim() || null;
       });
@@ -250,7 +256,7 @@ export default function DispatchSheet({ kind }: { kind: "pellet" | "briquette" }
     if (!out.length) return;
     setDrafts({});
     saveRows(out);
-    setNotice(`Pasted ${grid.length} row${grid.length === 1 ? "" : "s"}${added ? `, ${added} added` : ""}.${bad ? ` ${bad} date${bad === 1 ? "" : "s"} not understood were left as they were.` : ""}${badKg ? ` ${badKg} weight${badKg === 1 ? "" : "s"} not understood were left as they were.` : ""}${future ? ` Check the dates: ${future} ${future === 1 ? "is" : "are"} after today.` : ""}`);
+    setNotice(`Pasted ${grid.length} row${grid.length === 1 ? "" : "s"}${added ? `, ${added} added` : ""}.${bad ? ` ${bad} date${bad === 1 ? " was" : "s were"} not understood (left blank on new rows, unchanged on others).` : ""}${badKg ? ` ${badKg} weight${badKg === 1 ? " was" : "s were"} not understood and left as ${badKg === 1 ? "it was" : "they were"}.` : ""}${future ? ` Check the dates: ${future} ${future === 1 ? "is" : "are"} after today.` : ""}`);
   };
 
   const addRow = () => {

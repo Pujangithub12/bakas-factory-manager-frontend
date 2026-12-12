@@ -1,7 +1,7 @@
 // Reads a dispatch sheet from Excel (.xlsx) or CSV into rows the store's dispatch sheet can take. The columns are found by
 // their names (S.N., WSN, Vehicle No., Net Wt. (kg), Party Ref. (Customer), Checked By, Date), in any order; a sheet without names is read
 // in the order the Download for Excel button writes them.
-import { fromBS } from "./nepali";
+import { fromBS, toBS } from "./nepali";
 
 /** `net_kg`: whole kilograms as digits, or "" when the sheet has none. */
 export type ImportRow = { line: number; wbsn: string; vehicle_no: string; net_kg: string; party: string; checked_name: string; day: string; badDate: boolean };
@@ -35,6 +35,16 @@ export function readKg(v: Cell): number | null {
   return n <= 200_000 ? n : null;
 }
 
+/** A short year as written on paper: "082" or "82" is 2082 (Nepali), "26" is 2026 (English). */
+// 60-99 become 2060-2099, read below as Bikram Sambat; lower ones are English years.
+const fullYear = (t: string) => (t.length === 4 ? Number(t) : 2000 + Number(t));
+
+/** If a pasted or read row is a heading row (it names at least two of the columns), which column each cell is; otherwise null. */
+export function headerFields(cells: Cell[]): (Field | null)[] | null {
+  const f = cells.map(fieldOf);
+  return new Set(f.filter(Boolean)).size >= 2 ? f : null;
+}
+
 const pad = (n: number) => String(n).padStart(2, "0");
 const validYmd = (y: number, m: number, d: number) => m >= 1 && m <= 12 && d >= 1 && d <= 32;
 /** A day key (YYYY-MM-DD, AD) from whatever the sheet holds. Years from 2060 on are Bikram Sambat. */
@@ -53,12 +63,17 @@ export function readDate(v: Cell): string | null {
     const s = latin(String(v)).trim();
     let x = /^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})/.exec(s);
     if (x) [y, m, d] = [Number(x[1]), Number(x[2]), Number(x[3])];
-    else if ((x = /^(\d{1,2})[-/.](\d{1,2})[-/.](\d{4})/.exec(s))) [y, m, d] = [Number(x[3]), Number(x[2]), Number(x[1])]; // day first, as written in Nepal
+    else if ((x = /^(\d{1,2})[-/.](\d{1,2})[-/.](\d{2,4})(?!\d)/.exec(s))) [y, m, d] = [fullYear(x[3]), Number(x[2]), Number(x[1])]; // day first, as written in Nepal
     else return null;
   }
   if (!validYmd(y, m, d)) return null;
   if (y >= 2060) {
-    try { return fromBS(y, m - 1, d); } catch { return null; }
+    try {
+      const k = fromBS(y, m - 1, d);
+      // A day the month does not have (Jestha 32 in a 31-day Jestha) would roll into the next month: not a date.
+      const back = toBS(k);
+      return back.y === y && back.m === m - 1 && back.d === d ? k : null;
+    } catch { return null; }
   }
   if (y < 2000 || y > 2100 || d > 31) return null;
   return `${y}-${pad(m)}-${pad(d)}`;
