@@ -39,6 +39,7 @@ const WINDOWED: Record<string, Rule> = {
   power_reading: { at: "at" },
   payment: { at: "at" },
   dispatch_entry: { at: "entered_at", also: "day" },
+  receipt_entry: { at: "entered_at", also: "day" },
 };
 /** Rows that belong to a row of another table: they come with their parent. */
 const CHILDREN: Record<string, { parent: string; key: string }> = {

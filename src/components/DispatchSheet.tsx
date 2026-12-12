@@ -232,7 +232,9 @@ export default function DispatchSheet({ kind }: { kind: "pellet" | "briquette" }
       const changes: Partial<Record<Col, string | number | null>> = {};
       const line = shown[r + i];
       cells.forEach((raw, j) => {
-        const col = head ? head[j] : COLS[c + j]?.key;
+        // By name: only the columns this sheet has (Material or Collected area in the block are left out).
+        const named = head?.[j];
+        const col = head ? COLS.find((x) => x.key === named)?.key : COLS[c + j]?.key;
         if (!col) return;
         if (line && locked(line, col)) return;
         if (col === "net_kg") {

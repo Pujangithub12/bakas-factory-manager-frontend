@@ -25,7 +25,7 @@ const TABLES = [
   "supplier", "buyer", "yard", "yard_batch", "weigh_ticket", "opening_stock",
   "vehicle", "driver_vehicle", "vehicle_session", "diesel_fill", "hour_meter_reading", "pm_task", "pm_done", "phone_screen", "visitor", "store_item", "store_movement",
   "purchase_request", "purchase_request_line", "power_reading", "lab_test", "sales_bill", "payment", "raw_price", "sale_price", "product_vat", "moisture_standard",
-  "daily_wage", "nea_tariff", "setting", "dispatch_entry",
+  "daily_wage", "nea_tariff", "setting", "dispatch_entry", "receipt_entry",
 ];
 const EMPTY: Data = Object.fromEntries(TABLES.map((t) => [t, []]));
 

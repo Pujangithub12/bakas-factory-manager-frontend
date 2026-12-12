@@ -4,8 +4,8 @@
 import { fromBS, toBS } from "./nepali";
 
 /** `net_kg`: whole kilograms as digits, or "" when the sheet has none. */
-export type ImportRow = { line: number; wbsn: string; vehicle_no: string; net_kg: string; party: string; checked_name: string; day: string; badDate: boolean };
-type Field = "wbsn" | "vehicle_no" | "net_kg" | "party" | "checked_name" | "day";
+export type ImportRow = { line: number; wbsn: string; vehicle_no: string; material: string; net_kg: string; area: string; party: string; checked_name: string; day: string; badDate: boolean };
+export type Field = "wbsn" | "vehicle_no" | "material" | "net_kg" | "area" | "party" | "checked_name" | "day";
 type Cell = string | number | boolean | Date | null | undefined;
 
 const DAY_MS = 86_400_000;
@@ -20,7 +20,9 @@ function fieldOf(heading: Cell): Field | null {
   if (h === "wsn" || h === "wbsn" || h.startsWith("wsn") || h.includes("weighbridge") || h === "wbs") return "wbsn";
   if (h.includes("vehicle") || h.includes("truck") || h === "gadino") return "vehicle_no";
   if (h.includes("weight") || h.includes("wt") || h.startsWith("net") || h === "kg") return "net_kg";
-  if (h.includes("party") || h.includes("customer") || h.includes("buyer")) return "party";
+  if (h.includes("material") || h === "item" || h === "type") return "material";
+  if (h.includes("area") || h.includes("collected") || h.includes("location") || h === "place") return "area";
+  if (h.includes("party") || h.includes("customer") || h.includes("buyer") || h.includes("supplier")) return "party";
   if (h.includes("checked") || h.includes("checker")) return "checked_name";
   if (h.includes("date") || h.includes("miti") || h === "day") return "day";
   return null;
@@ -104,7 +106,7 @@ export function sheetRows(rows: Cell[][]): ImportRow[] {
   }
   const out: ImportRow[] = [];
   for (let i = head + 1; i < rows.length; i++) {
-    const r: ImportRow = { line: i + 1, wbsn: "", vehicle_no: "", net_kg: "", party: "", checked_name: "", day: "", badDate: false };
+    const r: ImportRow = { line: i + 1, wbsn: "", vehicle_no: "", material: "", net_kg: "", area: "", party: "", checked_name: "", day: "", badDate: false };
     cols.forEach((f, c) => {
       if (!f) return;
       const v = rows[i][c];
