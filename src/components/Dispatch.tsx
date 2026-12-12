@@ -69,7 +69,7 @@ export default function Dispatch() {
       {charts ? (
         <TruckCharts
           rows={shown.map((r) => ({ day: dayKey(r.t.first_at), tons: r.net / 1000, by: { party: r.party, area: r.t.collected_area ?? "", vehicle: r.t.vehicle_no ?? "", checked: r.by } }))}
-          from={from} to={to} what="Raw material received"
+          from={from} to={to} fit={period.kind === "all"} what="Raw material received"
           groupings={[{ key: "party", label: "Supplier" }, { key: "area", label: "Collected area" }, { key: "vehicle", label: "Vehicle" }, { key: "checked", label: "Checked by" }]} />
       ) : null}
 

@@ -1,13 +1,15 @@
-// Choose what a table shows: one Nepali date, one Nepali month, or the last few days. Used by the Store's truck tabs.
+// Choose what a table shows: one Nepali date, one Nepali month, the last few days, or all time. Used by the Store's truck tabs.
 import { BS_MONTHS_NP, monthLabel, npNum, periodDays, toBS } from "../lib/nepali";
 import { addDays, dayKey } from "../shared/time";
 
-export type Period = { kind: "day" | "month" | "7" | "30" | "90"; anchor: string };
+export type Period = { kind: "day" | "month" | "7" | "30" | "90" | "all"; anchor: string };
 export const defaultPeriod = (): Period => ({ kind: "7", anchor: dayKey() });
 
 /** The first and last day keys (AD) the period covers. */
 export function periodRange(p: Period): { from: string; to: string } {
   if (p.kind === "day") return { from: p.anchor, to: p.anchor };
+  // All time: everything the app has loaded, including rows dated ahead.
+  if (p.kind === "all") return { from: "2000-01-01", to: "9999-12-31" };
   if (p.kind === "month") {
     const days = periodDays(p.anchor, "np");
     return { from: days[0], to: days[days.length - 1] };
@@ -33,6 +35,7 @@ const KINDS: { value: Period["kind"]; label: string }[] = [
   { value: "7", label: "Last 7 days" },
   { value: "30", label: "Last 30 days" },
   { value: "90", label: "Last 90 days" },
+  { value: "all", label: "All time" },
 ];
 const sel = "rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm";
 const arrow = "rounded-lg border border-slate-300 bg-white px-2.5 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-40";

@@ -53,6 +53,8 @@ export default function DispatchSheet({ kind }: { kind: "pellet" | "briquette" }
   const fileInput = useRef<HTMLInputElement>(null);
   const [importing, setImporting] = useState<{ name: string; rows: ImportRow[] } | null>(null);
   const [notice, setNotice] = useState("");
+  /** Rows ticked for deleting: ids of rows added by hand (weighbridge trucks cannot be deleted here). */
+  const [picked, setPicked] = useState<Set<string>>(() => new Set());
   const pickFile = async (f: File | undefined) => {
     if (fileInput.current) fileInput.current.value = ""; // the same file can be chosen again
     if (!f) return;
@@ -271,6 +273,29 @@ export default function DispatchSheet({ kind }: { kind: "pellet" | "briquette" }
     }, () => { if (latest.current.get(`e:${row.id}`) === row) latest.current.delete(`e:${row.id}`); });
   };
 
+  // Another period starts with nothing ticked, so rows no longer on screen cannot be deleted by mistake.
+  useEffect(() => setPicked(new Set()), [from, to]);
+  const removable = shown.filter((l) => !l.ticket && l.entry);
+  const pickedRows = removable.filter((l) => picked.has(l.entry!.id as string));
+  const allPicked = removable.length > 0 && pickedRows.length === removable.length;
+  const pickAll = (on: boolean) => setPicked(on ? new Set(removable.map((l) => l.entry!.id as string)) : new Set());
+  const pickOne = (id: string, on: boolean) => setPicked((p) => { const n = new Set(p); if (on) n.add(id); else n.delete(id); return n; });
+  const deletePicked = () => {
+    const ids = pickedRows.map((l) => l.entry!.id as string);
+    if (!ids.length) return;
+    if (!confirm(`Delete ${ids.length} row${ids.length === 1 ? "" : "s"} from the ${kind} dispatch sheet? This cannot be undone.`)) return;
+    setNotice("");
+    for (let i = 0; i < ids.length; i += 100) {
+      const part = new Set(ids.slice(i, i + 100));
+      save([...part].map((id) => ({ table: "dispatch_entry", op: "delete" as const, data: { id } })), () => {
+        for (const id of part) { latest.current.delete(`e:${id}`); kept.current.delete(`e:${id}`); }
+        patch("dispatch_entry", (rows) => rows.filter((r) => !part.has(r.id as string)));
+      });
+    }
+    setPicked(new Set());
+    setNotice(`Deleted ${ids.length} row${ids.length === 1 ? "" : "s"}.`);
+  };
+
   const removeRow = (e: Row) => {
     if (!confirm("Remove this row from the sheet?")) return;
     save([{ table: "dispatch_entry", op: "delete", data: { id: e.id } }], () => patch("dispatch_entry", (rows) => rows.filter((r) => r.id !== e.id)));
@@ -322,6 +347,12 @@ export default function DispatchSheet({ kind }: { kind: "pellet" | "briquette" }
         <span className="text-sm text-slate-500">{shown.length} trucks{totalKg ? ` · ${totalKg.toLocaleString("en-IN")} kg` : ""}{onSite ? ` · ${onSite} still on site (not loaded and weighed yet)` : ""}</span>
         {saving ? <span className="text-xs text-slate-500">Saving...</span> : null}
         <span className="ml-auto flex gap-2">
+          {pickedRows.length ? (
+            <>
+              <Button kind="ghost" small onClick={() => pickAll(false)}>Clear selection</Button>
+              <Button kind="danger" small onClick={deletePicked}>Delete {pickedRows.length} selected</Button>
+            </>
+          ) : null}
           {canEdit ? <Button kind="soft" small onClick={() => fileInput.current?.click()}>Import from Excel</Button> : null}
           <Button kind={charts ? "primary" : "soft"} small onClick={() => setCharts(!charts)}>{charts ? "Hide charts" : "Show charts"}</Button>
           <Button kind="soft" small disabled={!shown.length} onClick={download}>Download for Excel</Button>
@@ -337,7 +368,7 @@ export default function DispatchSheet({ kind }: { kind: "pellet" | "briquette" }
           rows={shown.filter((l) => l.vals.day).map((l) => {
             return { day: l.vals.day, tons: l.vals.net_kg === "" ? null : Number(l.vals.net_kg) / 1000, by: { party: l.vals.party, vehicle: l.vals.vehicle_no, checked: l.vals.checked_name } };
           })}
-          from={from} to={to} what={kind === "pellet" ? "Pellets dispatched" : "Briquettes dispatched"}
+          from={from} to={to} fit={period.kind === "all"} what={kind === "pellet" ? "Pellets dispatched" : "Briquettes dispatched"}
           groupings={[{ key: "party", label: "Party" }, { key: "vehicle", label: "Vehicle" }, { key: "checked", label: "Checked by" }]} />
       ) : null}
 
@@ -345,6 +376,14 @@ export default function DispatchSheet({ kind }: { kind: "pellet" | "briquette" }
         <table ref={table} className="w-full border-collapse text-sm">
           <thead>
             <tr>
+              {canEdit ? (
+                <th className={`${th} w-9 text-center`}>
+                  <input type="checkbox" aria-label="Select all rows added by hand" title="Select all rows added by hand that are on screen (weighbridge trucks cannot be deleted)"
+                    checked={allPicked} disabled={!removable.length}
+                    ref={(el) => { if (el) el.indeterminate = pickedRows.length > 0 && !allPicked; }}
+                    onChange={(e) => pickAll(e.target.checked)} />
+                </th>
+              ) : null}
               <th className={`${th} w-14`}>S.N.</th>
               {COLS.map((c) => <th key={c.key} className={`${th} ${c.width}`}>{c.label}</th>)}
               {canEdit ? <th className={`${th} w-10`} /> : null}
@@ -353,6 +392,15 @@ export default function DispatchSheet({ kind }: { kind: "pellet" | "briquette" }
           <tbody>
             {shown.map((l, r) => (
               <tr key={l.key} className={l.ticket ? "" : "bg-amber-50/40"} title={l.away ? "Dated outside this period: it stays here while you work and leaves the list when you pick another period." : undefined}>
+                {canEdit ? (
+                  <td className={`${td} text-center`}>
+                    {l.entry && !l.ticket ? (
+                      <input type="checkbox" aria-label={`Select row ${r + 1}`} checked={picked.has(l.entry.id as string)} onChange={(e) => pickOne(l.entry!.id as string, e.target.checked)} />
+                    ) : (
+                      <input type="checkbox" disabled aria-label={`Row ${r + 1} is from the weighbridge`} title="From the weighbridge: cannot be deleted here" />
+                    )}
+                  </td>
+                ) : null}
                 <td className={`${td} px-2 text-slate-500`} title={l.ticket ? "From the weighbridge" : "Added by hand"}>{r + 1}</td>
                 {COLS.map((c, ci) => {
                   const id = `${l.key}|${c.key}`;

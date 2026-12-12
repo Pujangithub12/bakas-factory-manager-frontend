@@ -2,8 +2,8 @@
 // Both draw the net weight in tons. The user picks what the bars are split by, and whether the curve is for everything or one bar.
 import { useMemo, useState } from "react";
 import { Bar, BarChart, CartesianGrid, Cell, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
-import { BS_MONTHS_NP, fmtDay, npNum, toBS } from "../lib/nepali";
-import { addDays } from "../shared/time";
+import { BS_MONTHS_NP, fmtDay, monthLabel, npNum, periodDays, toBS } from "../lib/nepali";
+import { addDays, dayKey } from "../shared/time";
 
 /** One series per chart, so one colour: the brand's brown, made a little warmer so it does not read as grey. */
 const INK = "#a8581c";
@@ -43,10 +43,12 @@ function Choice<T extends string>({ label, value, options, onChange }: { label: 
 
 /**
  * `from`/`to`: the days the table covers (AD day keys), so a day with nothing still shows as zero on the curve.
+ * `fit`: the period has no ends of its own (all time), so the curve runs from the first truck to today.
  * `groupings`: what the bars can be split by; the first is the default.
+ * Over more than four months the curve has one point per Nepali month instead of one per day.
  */
-export default function TruckCharts({ rows: allRows, from, to, what, groupings }: {
-  rows: ChartRow[]; from: string; to: string; what: string; groupings: Grouping[];
+export default function TruckCharts({ rows: allRows, from: fromAsked, to: toAsked, what, groupings, fit = false }: {
+  rows: ChartRow[]; from: string; to: string; what: string; groupings: Grouping[]; fit?: boolean;
 }) {
   // Only trucks with a weight are drawn; rows typed in by hand without one are counted in a note.
   const rows = useMemo(() => allRows.filter((r) => r.tons != null), [allRows]);
@@ -56,6 +58,11 @@ export default function TruckCharts({ rows: allRows, from, to, what, groupings }
   const [focus, setFocus] = useState(""); // "" = everything; otherwise one bar's name
 
   const valueOf = (r: ChartRow) => r.tons ?? 0;
+  const dayList = useMemo(() => rows.map((r) => r.day).filter(Boolean).sort(), [rows]);
+  const today = dayKey();
+  const from = fit && dayList.length ? dayList[0] : fromAsked;
+  const to = fit && dayList.length ? (dayList[dayList.length - 1] > today ? dayList[dayList.length - 1] : today) : toAsked;
+  const monthly = (Date.parse(to) - Date.parse(from)) / 86_400_000 > 120;
   const nameOf = (r: ChartRow) => r.by[group.key]?.trim() || NONE;
 
   const all = useMemo(() => {
@@ -77,9 +84,20 @@ export default function TruckCharts({ rows: allRows, from, to, what, groupings }
   const curveRows = picked ? rows.filter((r) => nameOf(r) === picked) : rows;
 
   const perDay = useMemo(() => {
+    const out: { day: string; label: string; value: number }[] = [];
+    if (monthly) {
+      // One point per Nepali month, at its first day.
+      const sum = new Map<string, number>();
+      const monthOf = (d: string) => { const b = toBS(d); return `${b.y}-${b.m}`; };
+      for (const r of curveRows) if (r.day) sum.set(monthOf(r.day), (sum.get(monthOf(r.day)) ?? 0) + valueOf(r));
+      for (let m = periodDays(from, "np")[0]; m <= to && out.length < 240; m = addDays(periodDays(m, "np").slice(-1)[0], 1)) {
+        const b = toBS(m);
+        out.push({ day: m, label: `${BS_MONTHS_NP[b.m]} ${npNum(b.y % 1000).padStart(3, "०")}`, value: round1(sum.get(`${b.y}-${b.m}`) ?? 0) });
+      }
+      return out;
+    }
     const sum = new Map<string, number>();
     for (const r of curveRows) if (r.day) sum.set(r.day, (sum.get(r.day) ?? 0) + valueOf(r));
-    const out: { day: string; label: string; value: number }[] = [];
     for (let d = from; d <= to && out.length < 400; d = addDays(d, 1)) {
       const b = toBS(d);
       // The month's name on its first day (and the first point), the day number otherwise.
@@ -88,7 +106,7 @@ export default function TruckCharts({ rows: allRows, from, to, what, groupings }
     }
     return out;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [curveRows, from, to]);
+  }, [curveRows, from, to, monthly]);
 
   const controls = (
     <div className="flex flex-wrap items-center gap-4 rounded-xl border border-slate-200 bg-white px-4 py-3">
@@ -102,7 +120,7 @@ export default function TruckCharts({ rows: allRows, from, to, what, groupings }
   if (!rows.length) return <p className="rounded-xl border border-slate-200 bg-white p-6 text-center text-sm text-slate-500">{allRows.length ? "No net weights in this period to chart." : "Nothing to chart in this period."}</p>;
   const oneDay = from === to;
   const total = curveRows.reduce((n, r) => n + valueOf(r), 0);
-  const curveTitle = `${what}: net weight per day (tons)${picked ? ` · ${picked}` : ""}`;
+  const curveTitle = `${what}: net weight per ${monthly ? "month" : "day"} (tons)${picked ? ` · ${picked}` : ""}`;
 
   return (
     <div className="space-y-3">
@@ -123,7 +141,7 @@ export default function TruckCharts({ rows: allRows, from, to, what, groupings }
                 <Tooltip
                   cursor={{ stroke: "#94a3b8", strokeWidth: 1 }}
                   formatter={(v) => [fmt(Number(v)), picked ? `Net weight, ${picked}` : "Net weight"]}
-                  labelFormatter={(_, p) => (p?.[0] ? `${fmtDay(p[0].payload.day, "np")} (${fmtDay(p[0].payload.day, "en")})` : "")}
+                  labelFormatter={(_, p) => (p?.[0] ? (monthly ? monthLabel(p[0].payload.day, "np") : `${fmtDay(p[0].payload.day, "np")} (${fmtDay(p[0].payload.day, "en")})`) : "")}
                 />
                 <Line type="monotone" dataKey="value" stroke={INK} strokeWidth={2} isAnimationActive={false}
                   dot={perDay.length <= 31 ? { r: 3, fill: INK, stroke: "#fff", strokeWidth: 2 } : false} activeDot={{ r: 5, fill: INK, stroke: "#fff", strokeWidth: 2 }} />
@@ -136,8 +154,9 @@ export default function TruckCharts({ rows: allRows, from, to, what, groupings }
             <BarChart data={bars} layout="vertical" margin={{ top: 0, right: 56, bottom: 0, left: 0 }} barCategoryGap={4}>
               <CartesianGrid stroke={GRID} horizontal={false} />
               <XAxis type="number" tick={AXIS} tickLine={false} axisLine={false} />
-              <YAxis type="category" dataKey="name" tick={AXIS} tickLine={false} axisLine={false} width={150} />
-              <Tooltip cursor={{ fill: "#f1f5f9" }} formatter={(v) => [fmt(Number(v)), "Net weight"]} />
+              <YAxis type="category" dataKey="name" tick={AXIS} tickLine={false} axisLine={false} width={160} interval={0}
+                tickFormatter={(v: string) => (v.length > 24 ? `${v.slice(0, 23).trimEnd()}…` : v)} />
+              <Tooltip cursor={{ fill: "#f1f5f9" }} formatter={(v) => [fmt(Number(v)), "Net weight"]} labelFormatter={(n) => String(n)} />
               <Bar dataKey="value" radius={[0, 4, 4, 0]} maxBarSize={22} isAnimationActive={false} cursor="pointer"
                 onClick={(d: { name?: string }) => { const n = d?.name ?? ""; if (!n.startsWith("Others (")) setFocus(picked === n ? "" : n); }}
                 label={{ position: "right", fill: "#334155", fontSize: 12, formatter: (v: unknown) => Number(v).toLocaleString("en-IN", { maximumFractionDigits: 1 }) }}>
