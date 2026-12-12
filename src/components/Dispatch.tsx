@@ -3,56 +3,53 @@ import { useEffect, useMemo, useState } from "react";
 import { useData } from "../lib/data";
 import { useAuth } from "../lib/auth";
 import { push } from "../lib/api";
-import { fmtDay, useDateMode } from "../lib/nepali";
-import { Button, ErrorText, Field, Modal, Select, useRun } from "./ui";
+import { downloadXlsx } from "../lib/excelOut";
+import { bsKey, fmtDay, useDateMode } from "../lib/nepali";
+import { Button, ErrorText, Field, Modal, useRun } from "./ui";
+import PeriodPicker, { defaultPeriod, periodRange, type Period } from "./PeriodPicker";
+import TruckCharts from "./TruckCharts";
 import { num, personName } from "../shared/rules";
 import { DAY, dayKey, fmtTime, type Row } from "../shared/time";
 
-const PERIODS = [{ value: "1", label: "Today" }, { value: "7", label: "Last 7 days" }, { value: "30", label: "Last 30 days" }, { value: "90", label: "Last 90 days" }];
 const kg = (n: number) => Math.round(n).toLocaleString("en-IN");
 /** A cell in an exported sheet: quoted, and never read as a formula by Excel. */
-const csvCell = (v: string | number) => {
-  const s = String(v);
-  return `"${(/^[=+\-@\t\r]/.test(s) ? `'${s}` : s).replace(/"/g, '""')}"`;
-};
 
 export default function Dispatch() {
   const { D, needDays } = useData();
   const { session } = useAuth();
   const [mode] = useDateMode();
-  const [period, setPeriod] = useState("7");
+  const [period, setPeriod] = useState<Period>(defaultPeriod);
   const [q, setQ] = useState("");
+  const [charts, setCharts] = useState(false);
   const [editing, setEditing] = useState<Row | null>(null);
-  useEffect(() => needDays(Number(period) + 2), [period, needDays]);
+  const { from, to } = periodRange(period);
+  useEffect(() => needDays(Math.ceil((Date.now() - Date.parse(`${from}T00:00:00Z`)) / DAY) + 3), [from, needDays]);
   // The weighbridge clerk and management may fill in a missing collected area.
   const canEdit = session!.roles.some((r) => ["Weighbridge", "Owner", "Manager", "Supervisor"].includes(r));
 
-  const since = Date.now() - Number(period) * DAY;
   const supplier = (id: string) => D.supplier.find((s) => s.id === id)?.name ?? "";
   const rows = useMemo(
     () =>
       D.weigh_ticket
-        .filter((t) => t.direction === "in" && t.second_kg != null && new Date(t.first_at).getTime() >= since)
+        .filter((t) => { const d = dayKey(t.first_at); return t.direction === "in" && t.second_kg != null && d >= from && d <= to; })
         .sort((a, b) => new Date(a.first_at).getTime() - new Date(b.first_at).getTime())
         .map((t) => ({ t, net: num(t.first_kg) - num(t.second_kg), party: supplier(t.supplier_id), by: personName(D, t.entered_by) })),
-    [D, since],
+    [D, from, to],
   );
   const needle = q.trim().toLowerCase();
   const shown = rows.filter((r) => !needle || `${r.t.wbsn} ${r.t.vehicle_no} ${r.party} ${r.t.collected_area ?? ""}`.toLowerCase().includes(needle));
   const total = shown.reduce((s, r) => s + r.net, 0);
   const onSite = D.weigh_ticket.filter((t) => t.direction === "in" && t.second_kg == null).length;
 
-  const download = () => {
-    const head = ["S.N", "W.S.N.", "Vehicle No.", "Net Weight (kg)", "Collected area", "Party Ref. (Customer)", "Checked By", "Date"];
-    const lines = shown.map((r, i) => [i + 1, r.t.wbsn, r.t.vehicle_no, Math.round(r.net), r.t.collected_area ?? "", r.party, r.by, fmtDay(dayKey(r.t.first_at), mode)]);
-    const csv = [head, ...lines, ["", "", "Total", Math.round(total)]].map((l) => l.map(csvCell).join(",")).join("\r\n");
-    const url = URL.createObjectURL(new Blob(["﻿" + csv], { type: "text/csv;charset=utf-8" }));
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = `dispatch-${dayKey()}.csv`;
-    a.click();
-    URL.revokeObjectURL(url);
-  };
+  /** A real Excel file: the Date column is an Excel date (AD) and the Nepali miti sits next to it as text. */
+  const download = () =>
+    downloadXlsx(`received-${dayKey()}.xlsx`, [
+      { header: "S.N", width: 6 }, { header: "W.S.N.", width: 12 }, { header: "Vehicle No.", width: 16 }, { header: "Net Weight (kg)", width: 15 },
+      { header: "Collected area", width: 18 }, { header: "Party Ref. (Customer)", width: 28 }, { header: "Checked By", width: 18 }, { header: "Date", width: 12 }, { header: "Miti (BS)", width: 12 },
+    ], [
+      ...shown.map((r, i) => [i + 1, r.t.wbsn == null ? null : String(r.t.wbsn), r.t.vehicle_no, Math.round(r.net), r.t.collected_area ?? "", r.party, r.by, { day: dayKey(r.t.first_at) }, bsKey(dayKey(r.t.first_at))]),
+      [null, null, "Total", Math.round(total)],
+    ]).catch((e) => alert(e instanceof Error ? e.message : "Could not make the Excel file"));
 
   const th = "border border-slate-300 bg-slate-100 px-3 py-2 text-left text-xs font-semibold uppercase tracking-wide text-slate-600";
   const td = "border border-slate-200 px-3 py-2";
@@ -60,11 +57,21 @@ export default function Dispatch() {
   return (
     <div className="space-y-3">
       <div className="flex flex-wrap items-center gap-2">
-        <div className="w-40"><Select value={period} onChange={(v) => setPeriod(v || "7")} options={PERIODS} placeholder="Period" /></div>
+        <PeriodPicker value={period} onChange={setPeriod} />
         <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search W.S.N., vehicle, party, area" className="w-72 rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm" />
         <span className="text-sm text-slate-500">{shown.length} trucks · {kg(total)} kg{onSite ? ` · ${onSite} still on site (not weighed out yet)` : ""}</span>
-        <span className="ml-auto"><Button kind="soft" small disabled={!shown.length} onClick={download}>Download for Excel</Button></span>
+        <span className="ml-auto flex gap-2">
+          <Button kind={charts ? "primary" : "soft"} small onClick={() => setCharts(!charts)}>{charts ? "Hide charts" : "Show charts"}</Button>
+          <Button kind="soft" small disabled={!shown.length} onClick={download}>Download for Excel</Button>
+        </span>
       </div>
+
+      {charts ? (
+        <TruckCharts
+          rows={shown.map((r) => ({ day: dayKey(r.t.first_at), tons: r.net / 1000, by: { party: r.party, area: r.t.collected_area ?? "", vehicle: r.t.vehicle_no ?? "", checked: r.by } }))}
+          from={from} to={to} what="Raw material received"
+          groupings={[{ key: "party", label: "Supplier" }, { key: "area", label: "Collected area" }, { key: "vehicle", label: "Vehicle" }, { key: "checked", label: "Checked by" }]} />
+      ) : null}
 
       <div className="overflow-x-auto rounded-xl bg-white">
         <table className="w-full border-collapse text-sm">

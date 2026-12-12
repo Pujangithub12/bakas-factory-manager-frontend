@@ -1,48 +1,54 @@
 // The Store page's pellet and briquette dispatch sheets. Sales trucks from the weighbridge fill in by themselves; the store
 // can type over any cell and add rows of its own, like a spreadsheet. What is typed is saved in dispatch_entry, never on
 // the weighbridge ticket. Arrow keys move between cells, Enter moves down, Esc undoes the cell.
-import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type ClipboardEvent, type KeyboardEvent } from "react";
 import { useData } from "../lib/data";
 import { useAuth } from "../lib/auth";
-import { newId, push } from "../lib/api";
-import { fmtDay, useDateMode } from "../lib/nepali";
-import { Button, ErrorText, Modal, Select } from "./ui";
-import { readSheetFile, type ImportRow } from "../lib/importSheet";
-import { personName } from "../shared/rules";
+import { ApiError, newId, push } from "../lib/api";
+import { bsKey, fmtDay } from "../lib/nepali";
+import PeriodPicker, { defaultPeriod, periodRange, type Period } from "./PeriodPicker";
+import TruckCharts from "./TruckCharts";
+import { Button, ErrorText, Modal } from "./ui";
+import { downloadXlsx } from "../lib/excelOut";
+import { readDate, readKg, readSheetFile, type ImportRow } from "../lib/importSheet";
+import { personName, ticketNet } from "../shared/rules";
 import { briquetteId, pelletId } from "../shared/money";
 import { DAY, dayKey, nowIso, type Row } from "../shared/time";
 
-const PERIODS = [{ value: "1", label: "Today" }, { value: "7", label: "Last 7 days" }, { value: "30", label: "Last 30 days" }, { value: "90", label: "Last 90 days" }];
 /** The cells that can be typed in, in order, with the dispatch_entry column each one saves to. */
 const COLS = [
   { key: "wbsn", label: "WSN", width: "w-24" },
   { key: "vehicle_no", label: "Vehicle No.", width: "w-40" },
+  { key: "net_kg", label: "Net Wt. (kg)", width: "w-32" },
   { key: "party", label: "Party Ref. (Customer)", width: "" },
   { key: "checked_name", label: "Checked By", width: "w-44" },
   { key: "day", label: "Date", width: "w-36" },
 ] as const;
 type Col = (typeof COLS)[number]["key"];
-type Line = { key: string; ticket?: Row; entry?: Row; vals: Record<Col, string> };
+type Line = { key: string; ticket?: Row; entry?: Row; vals: Record<Col, string>; sort: string; away?: boolean };
 
-const csvCell = (v: string | number) => {
-  const s = String(v);
-  return `"${(/^[=+\-@\t\r]/.test(s) ? `'${s}` : s).replace(/"/g, '""')}"`;
-};
 const day10 = (v: unknown) => (v ? String(v).slice(0, 10) : "");
+/** Dates on the sheet are Nepali (Bikram Sambat) in plain digits, e.g. 2083-08-25, so they copy into Excel as they look. */
+const showDay = (k: string) => (/^\d{4}-\d{2}-\d{2}$/.test(k) ? bsKey(k) : k);
+const shownVal = (l: Line, col: Col) => (col === "day" ? showDay(l.vals.day) : l.vals[col]);
+/** A weighbridge truck's weight is the weighbridge's; only rows added by hand take a typed one. */
+const locked = (l: { ticket?: Row }, col: Col) => col === "net_kg" && !!l.ticket;
+const kgText = (v: unknown) => (v == null || v === "" ? "" : String(Math.round(Number(v))));
 
 export default function DispatchSheet({ kind }: { kind: "pellet" | "briquette" }) {
   const { D, needDays, patch } = useData();
   const { session } = useAuth();
   const me = session!.person.id;
-  const [mode] = useDateMode();
-  const [period, setPeriod] = useState("7");
+  const [period, setPeriod] = useState<Period>(defaultPeriod);
   const [q, setQ] = useState("");
+  const [charts, setCharts] = useState(false);
   const [drafts, setDrafts] = useState<Record<string, string>>({});
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(0);
   const table = useRef<HTMLTableElement>(null);
   const focusNext = useRef<string | null>(null);
-  useEffect(() => needDays(Number(period) + 2), [period, needDays]);
+  const { from, to } = periodRange(period);
+  useEffect(() => needDays(Math.ceil((Date.now() - Date.parse(`${from}T00:00:00Z`)) / DAY) + 3), [from, needDays]);
   const canEdit = session!.roles.some((r) => ["Store", "Owner", "Manager", "Supervisor"].includes(r));
   const fileInput = useRef<HTMLInputElement>(null);
   const [importing, setImporting] = useState<{ name: string; rows: ImportRow[] } | null>(null);
@@ -61,38 +67,64 @@ export default function DispatchSheet({ kind }: { kind: "pellet" | "briquette" }
   };
 
   const product = kind === "pellet" ? pelletId(D) : briquetteId(D);
-  const since = Date.now() - Number(period) * DAY;
-  const sinceDay = dayKey(since);
+  // Rows changed while the sheet is open stay where they were, like in Excel, even when their new date is outside the period
+  // or sorts elsewhere. Picking another period lets them go to where their dates put them.
+  const kept = useRef(new Map<string, string>());
+  const keptFor = useRef("");
+  if (keptFor.current !== `${from}|${to}`) { keptFor.current = `${from}|${to}`; kept.current.clear(); }
+  // New rows get the date being looked at: the chosen date, or today (or the month's last day) otherwise.
+  const newRowDay = period.kind === "day" ? period.anchor : dayKey() <= to ? dayKey() : to;
+
+  // Saves go one at a time, in the order they were typed, so a quick run across a row cannot save an older version last.
+  const queue = useRef<Promise<void>>(Promise.resolve());
+  // The newest version of each sheet row, including changes still being saved.
+  const latest = useRef(new Map<string, Row>());
+  const today = dayKey();
+  // A period that reaches today also shows rows dated after today, so a date typed ahead by mistake is not lost from view.
+  const until = to >= today ? "9999-12-31" : to;
 
   const lines = useMemo(() => {
-    const entries = (D.dispatch_entry ?? []).filter((e) => e.product === kind);
+    // Saved rows, with any change still being saved (or waiting for the server to come back) shown over them.
+    const byId = new Map((D.dispatch_entry ?? []).map((e) => [e.id as string, e]));
+    for (const r of latest.current.values()) byId.set(r.id as string, r);
+    const entries = [...byId.values()].filter((e) => e.product === kind);
     const byTicket = new Map(entries.filter((e) => e.ticket_id).map((e) => [e.ticket_id as string, e]));
-    const out: (Line & { sort: string })[] = [];
+    const out: Line[] = [];
+    const place = (l: Line, inPeriod: boolean) => {
+      const k = kept.current.get(l.key);
+      if (k) out.push({ ...l, sort: k, away: !inPeriod });
+      else if (inPeriod) out.push(l);
+    };
     for (const t of D.weigh_ticket) {
-      if (t.direction !== "out" || !product || t.material_id !== product || t.second_kg == null || new Date(t.first_at).getTime() < since) continue;
+      if (t.direction !== "out" || !product || t.material_id !== product || t.second_kg == null) continue;
       const e = byTicket.get(t.id);
       const vals = {
         wbsn: e?.wbsn ?? String(t.wbsn ?? ""),
         vehicle_no: e?.vehicle_no ?? t.vehicle_no ?? "",
+        net_kg: kgText(ticketNet(t)),
         party: e?.party ?? D.buyer.find((b) => b.id === t.buyer_id)?.name ?? "",
         checked_name: e?.checked_name ?? personName(D, t.entered_by),
         day: day10(e?.day) || dayKey(t.first_at),
       };
-      out.push({ key: `t:${t.id}`, ticket: t, entry: e, vals, sort: `${vals.day} ${t.first_at}` });
+      place({ key: `t:${t.id}`, ticket: t, entry: e, vals, sort: `${vals.day} ${t.first_at}` }, vals.day >= from && vals.day <= until);
     }
     // Rows added by hand: those dated in the period, and any not dated yet.
     for (const e of entries) {
       if (e.ticket_id) continue;
       const d = day10(e.day);
-      if (d && d < sinceDay) continue;
-      const vals = { wbsn: e.wbsn ?? "", vehicle_no: e.vehicle_no ?? "", party: e.party ?? "", checked_name: e.checked_name ?? "", day: d };
-      out.push({ key: `e:${e.id}`, entry: e, vals, sort: `${d || "9999"} ${e.entered_at}` });
+      const vals = { wbsn: e.wbsn ?? "", vehicle_no: e.vehicle_no ?? "", net_kg: kgText(e.net_kg), party: e.party ?? "", checked_name: e.checked_name ?? "", day: d };
+      place({ key: `e:${e.id}`, entry: e, vals, sort: `${d || "9999"} ${e.added_at ?? e.entered_at}` }, !d || (d >= from && d <= until));
     }
     return out.sort((a, b) => a.sort.localeCompare(b.sort));
-  }, [D, kind, product, since, sinceDay]);
+    // `saving` redraws the sheet as changes are saved or wait to be.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [D, kind, product, from, until, saving]);
 
   const needle = q.trim().toLowerCase();
-  const shown = lines.filter((l) => !needle || `${Object.values(l.vals).join(" ")} ${l.ticket?.challan_no ?? ""}`.toLowerCase().includes(needle));
+  const shown = lines.filter((l) => !needle || `${Object.values(l.vals).join(" ")} ${showDay(l.vals.day)} ${l.ticket?.challan_no ?? ""}`.toLowerCase().includes(needle));
+  const awayCount = shown.filter((l) => l.away).length;
+  const ahead = shown.filter((l) => l.vals.day > today).length;
+  const totalKg = shown.reduce((n, l) => n + (Number(l.vals.net_kg) || 0), 0);
   const onSite = D.weigh_ticket.filter((t) => t.direction === "out" && !!product && t.material_id === product && t.second_kg == null).length;
 
   // After adding a row, put the cursor in its first cell once it is on screen.
@@ -102,50 +134,135 @@ export default function DispatchSheet({ kind }: { kind: "pellet" | "briquette" }
     if (el) { el.focus(); focusNext.current = null; }
   });
 
-  // Saves go one at a time, in the order they were typed, so a quick run across a row cannot save an older version last.
-  const queue = useRef<Promise<void>>(Promise.resolve());
-  // The newest version of each sheet row, including changes still being saved.
-  const latest = useRef(new Map<string, Row>());
-  const save = (ops: Parameters<typeof push>[0], local: () => void) => {
+  const save = (ops: Parameters<typeof push>[0], local: () => void, refused?: () => void) => {
     setError("");
     setSaving((n) => n + 1);
     queue.current = queue.current.then(async () => {
-      try {
-        await push(ops);
-        local();
-      } catch (e) {
-        setError(e instanceof Error ? e.message : "Could not save");
-      } finally {
-        setSaving((n) => n - 1);
+      // If the server cannot be reached (internet down, server restarting), the change stays on screen and is tried again.
+      for (let attempt = 1; ; attempt++) {
+        try {
+          await push(ops);
+          local();
+          if (attempt > 1) setError("");
+          break;
+        } catch (e) {
+          const retry = e instanceof ApiError && (e.status === 0 || e.status >= 500);
+          if (retry && attempt < 40) {
+            setError("Cannot reach the server. Your changes are kept on screen and will be saved when it is back - do not close this page.");
+            await new Promise((r) => setTimeout(r, Math.min(15_000, 2000 * attempt)));
+            continue;
+          }
+          setError(e instanceof Error ? e.message : "Could not save");
+          refused?.(); // the server said no: show what is really saved
+          break;
+        }
       }
+      setSaving((n) => n - 1);
     });
   };
 
   /** Saves one cell. On a weighbridge row the first change makes its sheet row; the ticket itself is left alone. */
+  /** The sheet row with some cells changed. On a weighbridge row the first change makes its sheet row. */
+  /** A time for a new row, later than the last one given, so rows added together keep their order. */
+  const lastStamp = useRef(0);
+  const stamp = () => { lastStamp.current = Math.max(Date.now(), lastStamp.current + 1); return new Date(lastStamp.current).toISOString(); };
+  const changed = (key: string, line: Line | undefined, changes: Partial<Record<Col, string | number | null>>): Row => {
+    const base: Row = latest.current.get(key) ?? line?.entry ?? (line?.ticket
+      ? { id: newId(), product: kind, ticket_id: line.ticket.id, wbsn: null, vehicle_no: null, net_kg: null, party: null, checked_name: null, day: null }
+      : { id: newId(), product: kind, ticket_id: null, wbsn: null, vehicle_no: null, net_kg: null, party: null, checked_name: null, day: newRowDay });
+    // added_at is set once, when the row first goes on the sheet; entered_at changes with every edit.
+    const row: Row = { ...base, ...changes, entered_by: me, entered_at: nowIso(), added_at: base.added_at ?? base.entered_at ?? stamp() };
+    latest.current.set(key, row);
+    return row;
+  };
+  const saveRows = (rows: { key: string; row: Row }[]) =>
+    save(rows.map((x) => ({ table: "dispatch_entry", data: x.row })), () => {
+      const ids = new Set(rows.map((x) => x.row.id));
+      patch("dispatch_entry", (rs) => [...rs.filter((r) => !ids.has(r.id)), ...rows.map((x) => x.row)]);
+      // Saved and on screen: the loaded rows are the newest again.
+      for (const x of rows) if (latest.current.get(x.key) === x.row) latest.current.delete(x.key);
+    }, () => { for (const x of rows) if (latest.current.get(x.key) === x.row) latest.current.delete(x.key); });
+  const keep = (key: string, sort: string) => { if (!kept.current.has(key)) kept.current.set(key, sort); };
+  /** A date typed or pasted: Nepali (2083-08-25) or English (2026-12-11), in either digits. */
+  const dayOf = (raw: string): string | null | undefined => (raw.trim() === "" ? null : readDate(raw.trim()) ?? undefined);
+
+  /** Saves one cell. */
   const commit = (line: Line, col: Col, raw: string) => {
     const id = `${line.key}|${col}`;
     setDrafts((d) => { const { [id]: _, ...rest } = d; return rest; });
     const value = raw.trim();
-    if (value === line.vals[col]) return;
-    if (col === "day" && value && !/^\d{4}-\d{2}-\d{2}$/.test(value)) { setError("Write the date as YYYY-MM-DD, e.g. 2026-12-11."); return; }
-    const base: Row = latest.current.get(line.key) ?? line.entry ?? { id: newId(), product: kind, ticket_id: line.ticket!.id, wbsn: null, vehicle_no: null, party: null, checked_name: null, day: null };
-    const row: Row = { ...base, [col]: value || null, entered_by: me, entered_at: nowIso() };
-    latest.current.set(line.key, row);
-    save([{ table: "dispatch_entry", data: row }], () => {
-      patch("dispatch_entry", (rows) => [...rows.filter((r) => r.id !== row.id), row]);
-      if (latest.current.get(line.key) === row) latest.current.delete(line.key); // saved and on screen: the loaded rows are newest again
+    if (value === shownVal(line, col)) return;
+    let v: string | number | null = value || null;
+    if (locked(line, col)) return;
+    if (col === "net_kg" && value) {
+      const n = readKg(value);
+      if (n == null) { setError("Write the net weight in kilograms, e.g. 14395."); return; }
+      if (String(n) === line.vals.net_kg) return;
+      v = n;
+    }
+    if (col === "day") {
+      const k = dayOf(value);
+      if (k === undefined) { setError("Write the date in Nepali as 2083-08-25 (year-month-day)."); return; }
+      if (k === line.vals.day) return;
+      if (k && k > dayKey()) setNotice(`Check the date: ${fmtDay(k, "np")} (${fmtDay(k, "en")}) is after today.`);
+      v = k;
+    }
+    keep(line.key, line.sort);
+    saveRows([{ key: line.key, row: changed(line.key, line, { [col]: v }) }]);
+  };
+
+  /** Pasting several cells from Excel fills the sheet from this cell, right and down, adding rows when it runs out. */
+  const onPaste = (ev: ClipboardEvent<HTMLInputElement>, r: number, c: number) => {
+    const text = ev.clipboardData.getData("text/plain").replace(/\r/g, "").replace(/\n$/, "");
+    if (!text.includes("\t") && !text.includes("\n")) return; // one cell: an ordinary paste
+    ev.preventDefault();
+    if (!canEdit) return;
+    setError(""); setNotice("");
+    const grid = text.split("\n").map((l) => l.split("\t"));
+    const out: { key: string; row: Row }[] = [];
+    let bad = 0, badKg = 0, added = 0, future = 0;
+    grid.forEach((cells, i) => {
+      const changes: Partial<Record<Col, string | number | null>> = {};
+      const line = shown[r + i];
+      cells.forEach((raw, j) => {
+        const col = COLS[c + j]?.key;
+        if (!col) return;
+        if (line && locked(line, col)) return;
+        if (col === "net_kg") {
+          const n = readKg(raw);
+          if (n == null && raw.trim()) badKg++;
+          else changes.net_kg = n;
+        } else if (col === "day") {
+          const k = dayOf(raw);
+          if (k === undefined) bad++;
+          else changes.day = k;
+        } else changes[col] = raw.trim() || null;
+      });
+      if (typeof changes.day === "string" && changes.day > dayKey()) future++;
+      if (!Object.values(changes).some((v) => v != null)) return;
+      const key = line ? line.key : `e:new-${i}`;
+      const row = changed(key, line, changes);
+      // Pasted rows keep their places; added ones go after the last row on screen.
+      keep(line ? key : `e:${row.id}`, line ? line.sort : `${shown[shown.length - 1]?.sort ?? ""}~${String(i).padStart(4, "0")}`);
+      if (!line) { latest.current.delete(key); latest.current.set(`e:${row.id}`, row); added++; }
+      out.push({ key: line ? key : `e:${row.id}`, row });
     });
+    if (!out.length) return;
+    setDrafts({});
+    saveRows(out);
+    setNotice(`Pasted ${grid.length} row${grid.length === 1 ? "" : "s"}${added ? `, ${added} added` : ""}.${bad ? ` ${bad} date${bad === 1 ? "" : "s"} not understood were left as they were.` : ""}${badKg ? ` ${badKg} weight${badKg === 1 ? "" : "s"} not understood were left as they were.` : ""}${future ? ` Check the dates: ${future} ${future === 1 ? "is" : "are"} after today.` : ""}`);
   };
 
   const addRow = () => {
-    const row: Row = { id: newId(), product: kind, ticket_id: null, wbsn: null, vehicle_no: null, party: null, checked_name: null, day: dayKey(), entered_by: me, entered_at: nowIso() };
+    const row: Row = { id: newId(), product: kind, ticket_id: null, wbsn: null, vehicle_no: null, net_kg: null, party: null, checked_name: null, day: newRowDay, entered_by: me, entered_at: nowIso(), added_at: stamp() };
     focusNext.current = `e:${row.id}`;
+    keep(`e:${row.id}`, `${shown[shown.length - 1]?.sort ?? ""}~${row.entered_at}`);
     latest.current.set(`e:${row.id}`, row);
     setQ("");
     save([{ table: "dispatch_entry", data: row }], () => {
       patch("dispatch_entry", (rows) => [...rows, row]);
       if (latest.current.get(`e:${row.id}`) === row) latest.current.delete(`e:${row.id}`);
-    });
+    }, () => { if (latest.current.get(`e:${row.id}`) === row) latest.current.delete(`e:${row.id}`); });
   };
 
   const removeRow = (e: Row) => {
@@ -172,22 +289,20 @@ export default function DispatchSheet({ kind }: { kind: "pellet" | "briquette" }
     else if (ev.key === "ArrowRight" && (atEnd || all)) go(r, c + 1);
     else if (ev.key === "Escape") {
       setDrafts((d) => { const { [`${line.key}|${col}`]: _, ...rest } = d; return rest; });
-      el.value = line.vals[col];
+      el.value = shownVal(line, col);
       el.select();
     }
   };
 
-  const download = () => {
-    const csv = [["S.N.", "WSN", "Vehicle No.", "Party Ref. (Customer)", "Checked By", "Date"],
-      ...shown.map((l, i) => [i + 1, l.vals.wbsn, l.vals.vehicle_no, l.vals.party, l.vals.checked_name, l.vals.day ? fmtDay(l.vals.day, mode) : ""])]
-      .map((l) => l.map(csvCell).join(",")).join("\r\n");
-    const url = URL.createObjectURL(new Blob(["﻿" + csv], { type: "text/csv;charset=utf-8" }));
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = `${kind}-dispatch-${dayKey()}.csv`;
-    a.click();
-    URL.revokeObjectURL(url);
-  };
+  /** A real Excel file: the Date column is an Excel date (AD) and the Nepali miti sits next to it as text. */
+  const download = () =>
+    downloadXlsx(`${kind}-dispatch-${dayKey()}.xlsx`, [
+      { header: "S.N.", width: 6 }, { header: "WSN", width: 12 }, { header: "Vehicle No.", width: 16 }, { header: "Net Wt. (kg)", width: 13 },
+      { header: "Party Ref. (Customer)", width: 28 }, { header: "Checked By", width: 18 }, { header: "Date", width: 12 }, { header: "Miti (BS)", width: 12 },
+    ], [
+      ...shown.map((l, i) => [i + 1, l.vals.wbsn, l.vals.vehicle_no, l.vals.net_kg === "" ? null : Number(l.vals.net_kg), l.vals.party, l.vals.checked_name, { day: l.vals.day }, showDay(l.vals.day)]),
+      ...(totalKg ? [[null, null, "Total", totalKg]] : []),
+    ]).catch((e) => setError(e instanceof Error ? e.message : "Could not make the Excel file"));
 
   const th = "border border-slate-300 bg-slate-100 px-2 py-1.5 text-left text-xs font-semibold uppercase tracking-wide text-slate-600";
   const td = "border border-slate-300 p-0";
@@ -196,12 +311,13 @@ export default function DispatchSheet({ kind }: { kind: "pellet" | "briquette" }
   return (
     <div className="space-y-3">
       <div className="flex flex-wrap items-center gap-2">
-        <div className="w-40"><Select value={period} onChange={(v) => setPeriod(v || "7")} options={PERIODS} placeholder="Period" /></div>
+        <PeriodPicker value={period} onChange={setPeriod} />
         <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search WSN, vehicle, party, challan" className="w-72 rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm" />
-        <span className="text-sm text-slate-500">{shown.length} trucks{onSite ? ` · ${onSite} still on site (not loaded and weighed yet)` : ""}</span>
+        <span className="text-sm text-slate-500">{shown.length} trucks{totalKg ? ` · ${totalKg.toLocaleString("en-IN")} kg` : ""}{onSite ? ` · ${onSite} still on site (not loaded and weighed yet)` : ""}</span>
         {saving ? <span className="text-xs text-slate-500">Saving...</span> : null}
         <span className="ml-auto flex gap-2">
           {canEdit ? <Button kind="soft" small onClick={() => fileInput.current?.click()}>Import from Excel</Button> : null}
+          <Button kind={charts ? "primary" : "soft"} small onClick={() => setCharts(!charts)}>{charts ? "Hide charts" : "Show charts"}</Button>
           <Button kind="soft" small disabled={!shown.length} onClick={download}>Download for Excel</Button>
         </span>
         <input ref={fileInput} type="file" accept=".xlsx,.csv" className="hidden" onChange={(e) => pickFile(e.target.files?.[0])} />
@@ -209,6 +325,15 @@ export default function DispatchSheet({ kind }: { kind: "pellet" | "briquette" }
       {error ? <p className="text-sm font-semibold text-red-700">{error}</p> : null}
       {notice ? <p className="text-sm font-semibold text-emerald-700">{notice}</p> : null}
       {importing ? <ImportPreview kind={kind} product={product} file={importing.name} rows={importing.rows} onClose={() => setImporting(null)} onDone={(msg) => { setImporting(null); setNotice(msg); }} /> : null}
+
+      {charts ? (
+        <TruckCharts
+          rows={shown.filter((l) => l.vals.day).map((l) => {
+            return { day: l.vals.day, tons: l.vals.net_kg === "" ? null : Number(l.vals.net_kg) / 1000, by: { party: l.vals.party, vehicle: l.vals.vehicle_no, checked: l.vals.checked_name } };
+          })}
+          from={from} to={to} what={kind === "pellet" ? "Pellets dispatched" : "Briquettes dispatched"}
+          groupings={[{ key: "party", label: "Party" }, { key: "vehicle", label: "Vehicle" }, { key: "checked", label: "Checked by" }]} />
+      ) : null}
 
       <div className="overflow-x-auto rounded-xl bg-white">
         <table ref={table} className="w-full border-collapse text-sm">
@@ -221,27 +346,29 @@ export default function DispatchSheet({ kind }: { kind: "pellet" | "briquette" }
           </thead>
           <tbody>
             {shown.map((l, r) => (
-              <tr key={l.key} className={l.ticket ? "" : "bg-amber-50/40"}>
+              <tr key={l.key} className={l.ticket ? "" : "bg-amber-50/40"} title={l.away ? "Dated outside this period: it stays here while you work and leaves the list when you pick another period." : undefined}>
                 <td className={`${td} px-2 text-slate-500`} title={l.ticket ? "From the weighbridge" : "Added by hand"}>{r + 1}</td>
                 {COLS.map((c, ci) => {
                   const id = `${l.key}|${c.key}`;
-                  const v = drafts[id] ?? l.vals[c.key];
+                  const v = drafts[id] ?? shownVal(l, c.key);
                   return (
                     <td key={c.key} className={td}>
                       <input
                         value={v}
-                        readOnly={!canEdit}
+                        readOnly={!canEdit || locked(l, c.key)}
                         data-r={r}
                         data-c={ci}
                         data-line={l.key}
-                        placeholder={c.key === "day" ? "YYYY-MM-DD" : ""}
-                        title={c.key === "day" && /^\d{4}-\d{2}-\d{2}$/.test(l.vals.day) ? fmtDay(l.vals.day, "np") : undefined}
+                        placeholder={c.key === "day" ? "2083-08-25" : ""}
+                        inputMode={c.key === "net_kg" ? "numeric" : undefined}
+                        title={locked(l, c.key) ? "From the weighbridge" : c.key === "day" && /^\d{4}-\d{2}-\d{2}$/.test(l.vals.day) ? `${fmtDay(l.vals.day, "np")} (${fmtDay(l.vals.day, "en")})` : undefined}
                         aria-label={`${c.label}, row ${r + 1}`}
                         onFocus={(e) => e.currentTarget.select()}
                         onChange={(e) => setDrafts((d) => ({ ...d, [id]: e.target.value }))}
                         onBlur={(e) => { if (canEdit && drafts[id] !== undefined) commit(l, c.key, e.target.value); }}
                         onKeyDown={(e) => onKey(e, r, ci, l, c.key)}
-                        className={`${cell} ${c.key === "vehicle_no" ? "font-semibold" : ""} ${c.key === "day" ? "tabular-nums" : ""}`}
+                        onPaste={(e) => onPaste(e, r, ci)}
+                        className={`${cell} ${c.key === "vehicle_no" ? "font-semibold" : ""} ${c.key === "day" ? "tabular-nums" : ""} ${c.key === "net_kg" ? "text-right tabular-nums" : ""} ${locked(l, c.key) ? "text-slate-600" : ""}`}
                       />
                     </td>
                   );
@@ -262,9 +389,20 @@ export default function DispatchSheet({ kind }: { kind: "pellet" | "briquette" }
         ) : null}
       </div>
       {canEdit ? <Button kind="soft" small onClick={addRow}>+ Add row</Button> : null}
+      {ahead ? (
+        <p className="text-xs font-semibold text-amber-800">
+          {ahead} row{ahead === 1 ? " is" : "s are"} dated after today. {ahead === 1 ? "It is" : "They are"} shown while the period reaches today; check the date{ahead === 1 ? "" : "s"} if that is a mistake.
+        </p>
+      ) : null}
+      {awayCount ? (
+        <p className="text-xs font-semibold text-amber-800">
+          {awayCount} row{awayCount === 1 ? " you changed is" : "s you changed are"} dated outside this period. {awayCount === 1 ? "It stays" : "They stay"} on screen while you work; pick that date or month above to find {awayCount === 1 ? "it" : "them"} later.
+        </p>
+      ) : null}
       <p className="text-xs text-slate-500">
-        Sales trucks from the weighbridge fill in by themselves; tinted rows were added by hand. Type in any cell to change it on this sheet (the weighbridge ticket stays as it was).
-        Arrow keys move between cells, Enter moves down, Esc undoes a cell. Dates are YYYY-MM-DD (AD); point at a date to see it in Nepali.
+        Sales trucks from the weighbridge fill in by themselves; tinted rows were added by hand. Type in any cell to change it on this sheet (the weighbridge ticket stays as it was). A weighbridge truck's net weight comes from the weighbridge and cannot be typed over; type the weight on rows added by hand.
+        Arrow keys move between cells, Enter moves down, Esc undoes a cell. Paste a block copied from Excel to fill several cells at once; rows are added as needed, dated as chosen above.
+        Dates are Nepali (2083-08-25); an English date typed in is changed to Nepali.
       </p>
     </div>
   );
@@ -303,16 +441,16 @@ function ImportPreview({ kind, product, file, rows, onClose, onDone }: {
         const e = byTicket.get(t.id);
         // Blank cells in the sheet keep what is on the sheet now.
         const now = {
-          wbsn: e?.wbsn ?? String(t.wbsn), vehicle_no: e?.vehicle_no ?? t.vehicle_no ?? "", party: e?.party ?? D.buyer.find((b) => b.id === t.buyer_id)?.name ?? "",
+          wbsn: e?.wbsn ?? String(t.wbsn), vehicle_no: e?.vehicle_no ?? t.vehicle_no ?? "", net_kg: kgText(ticketNet(t)), party: e?.party ?? D.buyer.find((b) => b.id === t.buyer_id)?.name ?? "",
           checked_name: e?.checked_name ?? personName(D, t.entered_by), day: day10(e?.day) || dayKey(t.first_at),
         };
-        const show = { wbsn: r.wbsn, vehicle_no: r.vehicle_no || now.vehicle_no, party: r.party || now.party, checked_name: r.checked_name || now.checked_name, day: r.day || now.day };
+        const show = { wbsn: r.wbsn, vehicle_no: r.vehicle_no || now.vehicle_no, net_kg: now.net_kg, party: r.party || now.party, checked_name: r.checked_name || now.checked_name, day: r.day || now.day };
         if (seenTickets.has(t.id)) return { ...r, action: "skip", why: "Same WSN twice in the file", show };
         seenTickets.add(t.id);
         const same = (Object.keys(show) as Col[]).every((c) => show[c] === now[c]);
         return { ...r, action: same ? "skip" : "update", why: same ? "Already on the sheet" : "Weighbridge truck: updates its row", ticket: t, entry: e, show };
       }
-      const show = { wbsn: r.wbsn, vehicle_no: r.vehicle_no, party: r.party, checked_name: r.checked_name, day: r.day };
+      const show = { wbsn: r.wbsn, vehicle_no: r.vehicle_no, net_kg: r.net_kg, party: r.party, checked_name: r.checked_name, day: r.day };
       const key = k(r.wbsn, r.vehicle_no, r.day);
       if (have.has(key)) return { ...r, action: "skip", why: "Already on the sheet", show };
       if (seenRows.has(key)) return { ...r, action: "skip", why: "Same row twice in the file", show };
@@ -330,9 +468,9 @@ function ImportPreview({ kind, product, file, rows, onClose, onDone }: {
     const saved: Row[] = [];
     for (const p of plan) {
       if (p.action === "new") {
-        saved.push({ id: newId(), product: kind, ticket_id: null, wbsn: p.wbsn || null, vehicle_no: p.vehicle_no || null, party: p.party || null, checked_name: p.checked_name || null, day: p.day || null, entered_by: me, entered_at: at });
+        saved.push({ id: newId(), product: kind, ticket_id: null, wbsn: p.wbsn || null, vehicle_no: p.vehicle_no || null, net_kg: p.net_kg ? Number(p.net_kg) : null, party: p.party || null, checked_name: p.checked_name || null, day: p.day || null, entered_by: me, entered_at: at, added_at: new Date(Date.parse(at) + saved.length).toISOString() });
       } else if (p.action === "update") {
-        const base: Row = p.entry ?? { id: newId(), product: kind, ticket_id: p.ticket!.id, wbsn: null, vehicle_no: null, party: null, checked_name: null, day: null };
+        const base: Row = p.entry ?? { id: newId(), product: kind, ticket_id: p.ticket!.id, wbsn: null, vehicle_no: null, net_kg: null, party: null, checked_name: null, day: null };
         const set = (v: string, old: unknown) => (v ? v : (old as string | null) ?? null);
         saved.push({ ...base, vehicle_no: set(p.vehicle_no, base.vehicle_no), party: set(p.party, base.party), checked_name: set(p.checked_name, base.checked_name), day: set(p.day, base.day), entered_by: me, entered_at: at });
       }
@@ -378,9 +516,10 @@ function ImportPreview({ kind, product, file, rows, onClose, onDone }: {
                 <td className={`${td} text-slate-500`}>{i + 1}</td>
                 <td className={td}>{p.show.wbsn}</td>
                 <td className={`${td} font-semibold`}>{p.show.vehicle_no}</td>
+                <td className={`${td} text-right tabular-nums`}>{p.show.net_kg ? Number(p.show.net_kg).toLocaleString("en-IN") : ""}</td>
                 <td className={td}>{p.show.party}</td>
                 <td className={td}>{p.show.checked_name}</td>
-                <td className={`${td} tabular-nums ${p.badDate ? "text-red-700" : ""}`}>{p.show.day || (p.badDate ? "not understood" : "")}</td>
+                <td className={`${td} tabular-nums ${p.badDate ? "text-red-700" : ""}`}>{p.show.day ? showDay(p.show.day) : p.badDate ? "not understood" : ""}</td>
                 <td className={`${td} whitespace-nowrap text-xs no-underline`} style={{ textDecoration: "none" }}>{p.why}</td>
               </tr>
             ))}
@@ -388,7 +527,7 @@ function ImportPreview({ kind, product, file, rows, onClose, onDone }: {
         </table>
       </div>
       <p className="mt-2 text-xs text-slate-500">
-        A row whose WSN matches a weighbridge truck updates that truck's row (blank cells keep what is there). Other rows are added as new rows. Rows already on the sheet are skipped.
+        A row whose WSN matches a weighbridge truck updates that truck's row (blank cells keep what is there; its weight stays the weighbridge's). Other rows are added as new rows. Rows already on the sheet are skipped.
       </p>
       <div className="mt-3"><ErrorText text={error} /></div>
       <div className="mt-4 flex justify-end gap-2">

@@ -1,10 +1,11 @@
 // Reads a dispatch sheet from Excel (.xlsx) or CSV into rows the store's dispatch sheet can take. The columns are found by
-// their names (S.N., WSN, Vehicle No., Party Ref. (Customer), Checked By, Date), in any order; a sheet without names is read
+// their names (S.N., WSN, Vehicle No., Net Wt. (kg), Party Ref. (Customer), Checked By, Date), in any order; a sheet without names is read
 // in the order the Download for Excel button writes them.
 import { fromBS } from "./nepali";
 
-export type ImportRow = { line: number; wbsn: string; vehicle_no: string; party: string; checked_name: string; day: string; badDate: boolean };
-type Field = "wbsn" | "vehicle_no" | "party" | "checked_name" | "day";
+/** `net_kg`: whole kilograms as digits, or "" when the sheet has none. */
+export type ImportRow = { line: number; wbsn: string; vehicle_no: string; net_kg: string; party: string; checked_name: string; day: string; badDate: boolean };
+type Field = "wbsn" | "vehicle_no" | "net_kg" | "party" | "checked_name" | "day";
 type Cell = string | number | boolean | Date | null | undefined;
 
 const DAY_MS = 86_400_000;
@@ -18,10 +19,20 @@ function fieldOf(heading: Cell): Field | null {
   if (!h || h === "sn" || h === "sno" || h === "snumber") return null;
   if (h === "wsn" || h === "wbsn" || h.startsWith("wsn") || h.includes("weighbridge") || h === "wbs") return "wbsn";
   if (h.includes("vehicle") || h.includes("truck") || h === "gadino") return "vehicle_no";
+  if (h.includes("weight") || h.includes("wt") || h.startsWith("net") || h === "kg") return "net_kg";
   if (h.includes("party") || h.includes("customer") || h.includes("buyer")) return "party";
   if (h.includes("checked") || h.includes("checker")) return "checked_name";
   if (h.includes("date") || h.includes("miti") || h === "day") return "day";
   return null;
+}
+
+/** Kilograms typed or pasted: "14,395", "14395 kg", Nepali digits. Whole kilograms; null when it is not a weight. */
+export function readKg(v: Cell): number | null {
+  if (v == null || v === "") return null;
+  const s = typeof v === "number" ? String(v) : latin(String(v)).replace(/[,\s]/g, "").replace(/kg$/i, "");
+  if (!/^\d+(\.\d+)?$/.test(s)) return null;
+  const n = Math.round(Number(s));
+  return n <= 200_000 ? n : null;
 }
 
 const pad = (n: number) => String(n).padStart(2, "0");
@@ -72,19 +83,24 @@ export function sheetRows(rows: Cell[][]): ImportRow[] {
   if (head < 0) {
     // No names: the order Download for Excel writes, S.N. first.
     const width = Math.max(0, ...rows.slice(0, 10).map((r) => r.length));
-    if (width !== 6) throw new Error("Could not find the column names. The first row should name the columns: S.N., WSN, Vehicle No., Party Ref. (Customer), Checked By, Date.");
-    cols = [null, "wbsn", "vehicle_no", "party", "checked_name", "day"];
+    if (width !== 6 && width !== 7) throw new Error("Could not find the column names. The first row should name the columns: S.N., WSN, Vehicle No., Net Wt. (kg), Party Ref. (Customer), Checked By, Date.");
+    // Sheets downloaded before the weight column was added have six columns.
+    cols = width === 7 ? [null, "wbsn", "vehicle_no", "net_kg", "party", "checked_name", "day"] : [null, "wbsn", "vehicle_no", "party", "checked_name", "day"];
   }
   const out: ImportRow[] = [];
   for (let i = head + 1; i < rows.length; i++) {
-    const r: ImportRow = { line: i + 1, wbsn: "", vehicle_no: "", party: "", checked_name: "", day: "", badDate: false };
+    const r: ImportRow = { line: i + 1, wbsn: "", vehicle_no: "", net_kg: "", party: "", checked_name: "", day: "", badDate: false };
     cols.forEach((f, c) => {
       if (!f) return;
       const v = rows[i][c];
       if (f === "day") {
+        // A downloaded sheet has the date twice (Date, and Miti in Nepali): the first one understood is used.
         const k = readDate(v);
-        r.day = k ?? "";
-        r.badDate = !k && text(v) !== "";
+        if (k) { if (!r.day) r.day = k; r.badDate = false; }
+        else if (!r.day && text(v) !== "") r.badDate = true;
+      } else if (f === "net_kg") {
+        const n = readKg(v);
+        r.net_kg = n == null ? "" : String(n);
       } else if (!r[f]) r[f] = text(v);
     });
     // Empty lines and a total line are not trucks.
