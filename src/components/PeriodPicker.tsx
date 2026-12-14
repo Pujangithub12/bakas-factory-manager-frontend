@@ -36,6 +36,7 @@ function recentMonths(): string[] {
 }
 
 const KINDS: { value: Period["kind"]; label: string }[] = [
+  { value: "day", label: "A date" },
   { value: "month", label: "A month" },
   { value: "range", label: "Custom date" },
   { value: "7", label: "Last 7 days" },
