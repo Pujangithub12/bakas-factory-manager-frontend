@@ -121,7 +121,7 @@ export const PageHeader = ({ title, sub, children }: { title: string; sub?: stri
       <h1 className="font-bold text-slate-900">{title}</h1>
       {sub ? <p className="text-sm text-slate-500">{sub}</p> : null}
     </div>
-    <div className="flex flex-wrap items-center gap-2">{children}</div>
+    <div className="ml-auto flex flex-wrap items-center gap-2">{children}</div>
   </div>
 );
 

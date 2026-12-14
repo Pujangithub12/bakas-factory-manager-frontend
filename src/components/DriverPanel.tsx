@@ -6,13 +6,12 @@ import { useAuth } from "../lib/auth";
 import { newId, push } from "../lib/api";
 import { toBS } from "../lib/nepali";
 import { DAY, cls } from "../lib/util";
-import { Button, ErrorText, Field, Modal, Select, useRun } from "./ui";
+import { Button, ErrorText, Field, Modal, Select, TextArea, useRun } from "./ui";
 import { VehicleEditor } from "../pages/Setup";
 import { num, onSiteMap, personName, rolesOf } from "../shared/rules";
 import { HOUR, dayKey, fmtDuration, fmtTime, nowIso, productionDayStart, shiftWindow, type Row } from "../shared/time";
 import { lastMeter, openSession, vehStats } from "../shared/vehicles";
 
-const PURPOSES = ["Feeding the chippers", "Moving raw material", "Loading a sales truck", "Other"];
 const ms = (v: unknown) => new Date(v as string).getTime();
 const f1 = (n: number) => n.toLocaleString("en-US", { minimumFractionDigits: 1, maximumFractionDigits: 1 });
 const dec = (v: string) => {
@@ -147,7 +146,7 @@ export default function DriverPanel() {
                   <>
                     <dt className="text-slate-500">Since</dt><dd>{fmtTime(os.started_at)} · {fmtDuration(now - ms(os.started_at))}</dd>
                     <dt className="text-slate-500">Driver</dt><dd>{personName(D, os.driver_id)}</dd>
-                    <dt className="text-slate-500">Job</dt><dd>{os.job ?? "—"}</dd>
+                    <dt className="text-slate-500">Description</dt><dd>{os.job ?? "—"}</dd>
                   </>
                 ) : null}
                 <dt className="text-slate-500">Hour meter</dt><dd>{last != null ? `${f1(last)} h` : "—"}</dd>
@@ -217,9 +216,8 @@ function StartModal({ v, me, mgmt, last, onClose, save }: { v: Row; me: string; 
   const { session } = useAuth();
   const { busy, error, run } = useRun();
   const [meter, setMeter] = useState(last != null ? String(last) : "");
-  // A vehicle can do several jobs in one go: tick each. They are saved together, in the list's order.
-  const [jobs, setJobs] = useState<string[]>([PURPOSES[0]]);
-  const toggle = (p: string) => setJobs((js) => (js.includes(p) ? js.filter((x) => x !== p) : [...js, p]));
+  // What the vehicle is being used for, in the driver's own words. Saved in the session's `job` column.
+  const [description, setDescription] = useState("");
   // Management starts work for a driver: those ticked for this vehicle come first.
   const ticked = (id: string) => D.driver_vehicle.some((o) => o.person_id === id && o.vehicle_id === v.id);
   const drivers = D.person
@@ -233,8 +231,7 @@ function StartModal({ v, me, mgmt, last, onClose, save }: { v: Row; me: string; 
       if (!driver) throw new Error("Choose the driver.");
       if (m == null) throw new Error("Enter the hour meter reading.");
       if (last != null && m < last) throw new Error(`The meter cannot be below the last reading (${f1(last)}).`);
-      if (!jobs.length) throw new Error("Choose at least one job.");
-      const job = PURPOSES.filter((p) => jobs.includes(p)).join(", ");
+      const job = description.trim() || null;
       await save("vehicle_session", { id: newId(), vehicle_id: v.id, driver_id: driver, started_at: nowIso(), stopped_at: null, meter_start: m, meter_end: null, job });
     });
 
@@ -243,14 +240,7 @@ function StartModal({ v, me, mgmt, last, onClose, save }: { v: Row; me: string; 
       <div className="space-y-3">
         {mgmt ? <Select label="Driver" value={driver} onChange={setDriver} options={drivers.map((p) => ({ value: p.id, label: p.full_name }))} placeholder="Choose the driver" /> : null}
         <Field label="Hour/kilo meter now" value={meter} onChange={setMeter} hint={last != null ? `Last reading ${f1(last)} h` : undefined} />
-        <div>
-          <div className="mb-1 text-sm font-semibold text-slate-700">Job <span className="font-normal text-slate-500">(choose one or more)</span></div>
-          <div className="flex flex-wrap gap-2">
-            {PURPOSES.map((p) => (
-              <button key={p} onClick={() => toggle(p)} aria-pressed={jobs.includes(p)} className={cls("rounded-full border px-4 py-1.5 text-sm font-semibold", jobs.includes(p) ? "border-brand-700 bg-brand-700 text-white" : "border-slate-300 bg-white text-slate-700 hover:bg-slate-50")}>{p}</button>
-            ))}
-          </div>
-        </div>
+        <TextArea label="Description" value={description} onChange={setDescription} />
         <ErrorText text={error} />
       </div>
       <Buttons busy={busy} label="Start work" onClose={onClose} onSave={go} />

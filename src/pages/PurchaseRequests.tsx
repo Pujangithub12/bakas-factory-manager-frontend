@@ -7,6 +7,8 @@ import { push } from "../lib/api";
 import { useDateMode, fmtDay } from "../lib/nepali";
 import { Badge, Button, Check, ErrorText, Modal, PageHeader, Table, Td, useRun } from "../components/ui";
 import { ReceiveDialog, qty } from "../components/StoreDialogs";
+import ApproversDialog from "../components/ApproversDialog";
+import { canApprovePR } from "../lib/approvers";
 import { NewPRDialog, OrderDialog, ReceiveAllDialog, RejectDialog, dLab, dateIn } from "../components/PurchaseDialogs";
 import { rs } from "../shared/money";
 import { PR_TONE, hasRole, itemName, num, personName, prLines, prText } from "../shared/rules";
@@ -15,7 +17,7 @@ import { fmtDateTime, nowIso, type Row } from "../shared/time";
 type Tab = "Open" | "Requested" | "Approved" | "Ordered" | "Received" | "Rejected" | "All";
 const TABS: Tab[] = ["Open", "Requested", "Approved", "Ordered", "Received", "Rejected", "All"];
 const OPEN = ["Requested", "Approved", "Ordered"];
-type Dlg = { k: "new" } | { k: "detail" | "order" | "reject" | "receive"; pr: Row } | null;
+type Dlg = { k: "new" } | { k: "approvers" } | { k: "detail" | "order" | "reject" | "receive"; pr: Row } | null;
 
 /** Open ones: urgent first, then the soonest need-by date. Closed ones: the latest first. */
 function order(a: Row, b: Row) {
@@ -31,13 +33,15 @@ function order(a: Row, b: Row) {
 
 /** Who may do what, as the server checks it (backend/src/sync.ts). */
 function useAccess() {
+  const { D } = useData();
   const { session } = useAuth();
   const roles = session!.roles;
   return {
     me: session!.person.id,
-    approve: hasRole(roles, "Owner", "Manager"),
+    approve: canApprovePR(D, session!.person.id, roles),
     store: hasRole(roles, "Store", "Owner", "Manager", "Supervisor"),
     owner: seesMoney(roles),
+    isOwner: roles.includes("Owner"),
   };
 }
 
@@ -71,7 +75,11 @@ export default function PurchaseRequests() {
   return (
     <div className="space-y-4">
       <PageHeader title="Purchase requests" sub="Ask for anything the factory needs. The Owner or the Manager approves it, the store orders it and receives it.">
-        <Button onClick={() => setDlg({ k: "new" })}>New request</Button>
+        <div className="flex items-center gap-2">
+          {/* Only the Owner decides who approves. */}
+          {acc.isOwner ? <Button onClick={() => setDlg({ k: "approvers" })}>Approval</Button> : null}
+          <Button onClick={() => setDlg({ k: "new" })}>New request</Button>
+        </div>
       </PageHeader>
 
       {seesAll ? (
@@ -113,6 +121,7 @@ export default function PurchaseRequests() {
       {tab === "Received" || tab === "Rejected" || tab === "All" ? <p className="text-xs text-slate-500">Finished requests of the last month are shown.</p> : null}
 
       {dlg?.k === "new" ? <NewPRDialog onClose={close} /> : null}
+      {dlg?.k === "approvers" ? <ApproversDialog onClose={close} /> : null}
       {dlg?.k === "detail" ? <Detail id={dlg.pr.id} onOpen={setDlg} onClose={close} /> : null}
       {dlg?.k === "order" ? <OrderDialog pr={dlg.pr} onClose={close} /> : null}
       {dlg?.k === "reject" ? <RejectDialog pr={dlg.pr} onClose={close} /> : null}

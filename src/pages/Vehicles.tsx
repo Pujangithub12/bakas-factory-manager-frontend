@@ -134,7 +134,7 @@ function Report() {
           </Card>
           <Card>
             <h2 className="mb-2 font-semibold">Work log</h2>
-            <Table head={["Date", "Vehicle", "Driver", "Time", "Hours", "Job"]} empty="No work logged in this period.">
+            <Table head={["Date", "Vehicle", "Driver", "Time", "Hours", "Description"]} empty="No work logged in this period.">
               {ses.map((x) => (
                 <tr key={x.id}>
                   <Td>{day(x.started_at)}</Td><Td>{vname(x.vehicle_id)}</Td><Td>{personName(D, x.driver_id)}</Td>
