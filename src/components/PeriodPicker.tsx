@@ -1,13 +1,19 @@
-// Choose what a table shows: one Nepali date, one Nepali month, the last few days, or all time. Used by the Store's truck tabs.
-import { BS_MONTHS_NP, monthLabel, npNum, periodDays, toBS } from "../lib/nepali";
+// Choose what a table shows: one Nepali date, one Nepali month, a date range (from one date to another, picked on a calendar),
+// the last few days, or all time. Used by the Store's truck tabs.
+import { BS_MONTHS_NP, fmtDay, monthLabel, npNum, periodDays, toBS, useDateMode } from "../lib/nepali";
 import { addDays, dayKey } from "../shared/time";
 
-export type Period = { kind: "day" | "month" | "7" | "30" | "90" | "all"; anchor: string };
+/** `anchor` is the date (day), a day of the month (month), or the first day (range). `end` is the last day of a range. */
+export type Period = { kind: "day" | "month" | "range" | "7" | "30" | "90" | "all"; anchor: string; end?: string };
 export const defaultPeriod = (): Period => ({ kind: "7", anchor: dayKey() });
 
 /** The first and last day keys (AD) the period covers. */
 export function periodRange(p: Period): { from: string; to: string } {
   if (p.kind === "day") return { from: p.anchor, to: p.anchor };
+  if (p.kind === "range") {
+    const a = p.anchor, b = p.end ?? p.anchor;
+    return a <= b ? { from: a, to: b } : { from: b, to: a };
+  }
   // All time: everything the app has loaded, including rows dated ahead.
   if (p.kind === "all") return { from: "2000-01-01", to: "9999-12-31" };
   if (p.kind === "month") {
@@ -30,8 +36,8 @@ function recentMonths(): string[] {
 }
 
 const KINDS: { value: Period["kind"]; label: string }[] = [
-  { value: "day", label: "A date" },
   { value: "month", label: "A month" },
+  { value: "range", label: "Custom date" },
   { value: "7", label: "Last 7 days" },
   { value: "30", label: "Last 30 days" },
   { value: "90", label: "Last 90 days" },
@@ -40,7 +46,10 @@ const KINDS: { value: Period["kind"]; label: string }[] = [
 const sel = "rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm";
 const arrow = "rounded-lg border border-slate-300 bg-white px-2.5 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-40";
 
+const dateInput = "rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm";
+
 export default function PeriodPicker({ value, onChange }: { value: Period; onChange: (p: Period) => void }) {
+  const [mode] = useDateMode();
   const today = dayKey();
   const months = recentMonths();
   const monthStart = periodDays(value.anchor, "np")[0];
@@ -60,9 +69,29 @@ export default function PeriodPicker({ value, onChange }: { value: Period; onCha
 
   return (
     <div className="flex flex-wrap items-center gap-1.5">
-      <select aria-label="Show" value={value.kind} onChange={(e) => onChange({ kind: e.target.value as Period["kind"], anchor: value.anchor > today ? today : value.anchor })} className={sel}>
+      <select aria-label="Show" value={value.kind} onChange={(e) => {
+        const kind = e.target.value as Period["kind"];
+        // A range starts as the last 7 days, ready to change on the calendar.
+        if (kind === "range") return onChange({ kind, anchor: addDays(today, -6), end: today });
+        onChange({ kind, anchor: value.anchor > today ? today : value.anchor });
+      }} className={sel}>
         {KINDS.map((k) => <option key={k.value} value={k.value}>{k.label}</option>)}
       </select>
+      {value.kind === "range" ? (
+        <>
+          <label className="flex items-center gap-1.5 text-sm text-slate-600">
+            From
+            <input type="date" aria-label="From date" className={dateInput} value={value.anchor} max={today}
+              onChange={(e) => { const v = e.target.value; if (v) onChange({ ...value, anchor: v, end: (value.end ?? v) < v ? v : value.end }); }} />
+          </label>
+          <label className="flex items-center gap-1.5 text-sm text-slate-600">
+            To
+            <input type="date" aria-label="To date" className={dateInput} value={value.end ?? value.anchor} min={value.anchor} max={today}
+              onChange={(e) => { const v = e.target.value; if (v) onChange({ ...value, end: v }); }} />
+          </label>
+          {mode === "np" ? <span className="text-xs text-slate-500">{fmtDay(value.anchor, "np")} – {fmtDay(value.end ?? value.anchor, "np")}</span> : null}
+        </>
+      ) : null}
       {dated ? (
         <>
           <button type="button" className={arrow} onClick={() => step(-1)} aria-label={value.kind === "day" ? "Day before" : "Month before"}>‹</button>

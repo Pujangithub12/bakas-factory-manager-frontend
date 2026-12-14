@@ -2,24 +2,14 @@
 // Both draw the net weight in tons. The user picks what the bars are split by, and whether the curve is for everything or one bar.
 import { useMemo, useState } from "react";
 import { Bar, BarChart, CartesianGrid, Cell, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
-import { BS_MONTHS_NP, fmtDay, monthLabel, npNum, periodDays, toBS } from "../lib/nepali";
-import { addDays, dayKey } from "../shared/time";
+import { fmtDay, monthLabel } from "../lib/nepali";
+import { GREY, INK, NONE, barColor, barsOf, curveOf, round1, spanOf, sumsBy, weighed, type ChartRow, type Grouping } from "../lib/chartData";
 
-/** One series per chart, so one colour: the brand's brown, made a little warmer so it does not read as grey. */
-const INK = "#a8581c";
-/** The bars not picked, when one is picked for the curve. */
-const FADED = "#e7c9ad";
 const GRID = "#e2e8f0";
 const AXIS = { fontSize: 12, fill: "#64748b" };
-/** Bars beyond this many fold into "Others". */
-const TOP = 8;
-const NONE = "(blank)";
 
-/** `tons` is null when the truck has no weight (a row typed in by hand). `by` holds the text of each grouping, by key. */
-export type ChartRow = { day: string; tons: number | null; by: Record<string, string> };
-export type Grouping = { key: string; label: string };
+export type { ChartRow, Grouping };
 const fmt = (n: number) => `${n.toLocaleString("en-IN", { maximumFractionDigits: 1 })} t`;
-const round1 = (n: number) => Math.round(n * 10) / 10;
 
 function Panel({ title, children }: { title: string; children: React.ReactNode }) {
   return (
@@ -51,62 +41,26 @@ export default function TruckCharts({ rows: allRows, from: fromAsked, to: toAske
   rows: ChartRow[]; from: string; to: string; what: string; groupings: Grouping[]; fit?: boolean;
 }) {
   // Only trucks with a weight are drawn; rows typed in by hand without one are counted in a note.
-  const rows = useMemo(() => allRows.filter((r) => r.tons != null), [allRows]);
+  const rows = useMemo(() => weighed(allRows), [allRows]);
   const unweighed = allRows.length - rows.length;
   const [groupKey, setGroupKey] = useState(groupings[0].key);
   const group = groupings.find((g) => g.key === groupKey) ?? groupings[0];
   const [focus, setFocus] = useState(""); // "" = everything; otherwise one bar's name
 
-  const valueOf = (r: ChartRow) => r.tons ?? 0;
-  const dayList = useMemo(() => rows.map((r) => r.day).filter(Boolean).sort(), [rows]);
-  const today = dayKey();
-  const from = fit && dayList.length ? dayList[0] : fromAsked;
-  const to = fit && dayList.length ? (dayList[dayList.length - 1] > today ? dayList[dayList.length - 1] : today) : toAsked;
-  const monthly = (Date.parse(to) - Date.parse(from)) / 86_400_000 > 120;
+  const { from, to, monthly } = useMemo(() => spanOf(allRows, fromAsked, toAsked, fit), [allRows, fromAsked, toAsked, fit]);
   const nameOf = (r: ChartRow) => r.by[group.key]?.trim() || NONE;
 
-  const all = useMemo(() => {
-    const sum = new Map<string, number>();
-    for (const r of rows) sum.set(nameOf(r), (sum.get(nameOf(r)) ?? 0) + valueOf(r));
-    return [...sum].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [rows, group.key]);
+  const all = useMemo(() => sumsBy(rows, group.key), [rows, group.key]);
+  const bars = useMemo(() => barsOf(all), [all]);
 
-  const bars = useMemo(() => {
-    const top = all.slice(0, TOP).map(([name, value]) => ({ name, value: round1(value) }));
-    const rest = all.slice(TOP).reduce((n, [, v]) => n + v, 0);
-    if (all.length > TOP) top.push({ name: `Others (${all.length - TOP})`, value: round1(rest) });
-    return top;
-  }, [all]);
+  // A bar's colour follows its place in the list, so it stays the same when one is picked for the curve.
+  const colorOf = (name: string) => barColor(name, all.findIndex(([n]) => n === name));
 
   // A pick that no longer exists (other period, other grouping) falls back to everything.
   const picked = focus && all.some(([n]) => n === focus) ? focus : "";
   const curveRows = picked ? rows.filter((r) => nameOf(r) === picked) : rows;
 
-  const perDay = useMemo(() => {
-    const out: { day: string; label: string; value: number }[] = [];
-    if (monthly) {
-      // One point per Nepali month, at its first day.
-      const sum = new Map<string, number>();
-      const monthOf = (d: string) => { const b = toBS(d); return `${b.y}-${b.m}`; };
-      for (const r of curveRows) if (r.day) sum.set(monthOf(r.day), (sum.get(monthOf(r.day)) ?? 0) + valueOf(r));
-      for (let m = periodDays(from, "np")[0]; m <= to && out.length < 240; m = addDays(periodDays(m, "np").slice(-1)[0], 1)) {
-        const b = toBS(m);
-        out.push({ day: m, label: `${BS_MONTHS_NP[b.m]} ${npNum(b.y % 1000).padStart(3, "०")}`, value: round1(sum.get(`${b.y}-${b.m}`) ?? 0) });
-      }
-      return out;
-    }
-    const sum = new Map<string, number>();
-    for (const r of curveRows) if (r.day) sum.set(r.day, (sum.get(r.day) ?? 0) + valueOf(r));
-    for (let d = from; d <= to && out.length < 400; d = addDays(d, 1)) {
-      const b = toBS(d);
-      // The month's name on its first day (and the first point), the day number otherwise.
-      const label = b.d === 1 || d === from ? `${npNum(b.d)} ${BS_MONTHS_NP[b.m]}` : npNum(b.d);
-      out.push({ day: d, label, value: round1(sum.get(d) ?? 0) });
-    }
-    return out;
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [curveRows, from, to, monthly]);
+  const perDay = useMemo(() => curveOf(curveRows, from, to, monthly), [curveRows, from, to, monthly]);
 
   const controls = (
     <div className="flex flex-wrap items-center gap-4 rounded-xl border border-slate-200 bg-white px-4 py-3">
@@ -119,7 +73,8 @@ export default function TruckCharts({ rows: allRows, from: fromAsked, to: toAske
 
   if (!rows.length) return <p className="rounded-xl border border-slate-200 bg-white p-6 text-center text-sm text-slate-500">{allRows.length ? "No net weights in this period to chart." : "Nothing to chart in this period."}</p>;
   const oneDay = from === to;
-  const total = curveRows.reduce((n, r) => n + valueOf(r), 0);
+  const lineColor = picked ? colorOf(picked) : INK;
+  const total = curveRows.reduce((n, r) => n + (r.tons ?? 0), 0);
   const curveTitle = `${what}: net weight per ${monthly ? "month" : "day"} (tons)${picked ? ` · ${picked}` : ""}`;
 
   return (
@@ -143,8 +98,8 @@ export default function TruckCharts({ rows: allRows, from: fromAsked, to: toAske
                   formatter={(v) => [fmt(Number(v)), picked ? `Net weight, ${picked}` : "Net weight"]}
                   labelFormatter={(_, p) => (p?.[0] ? (monthly ? monthLabel(p[0].payload.day, "np") : `${fmtDay(p[0].payload.day, "np")} (${fmtDay(p[0].payload.day, "en")})`) : "")}
                 />
-                <Line type="monotone" dataKey="value" stroke={INK} strokeWidth={2} isAnimationActive={false}
-                  dot={perDay.length <= 31 ? { r: 3, fill: INK, stroke: "#fff", strokeWidth: 2 } : false} activeDot={{ r: 5, fill: INK, stroke: "#fff", strokeWidth: 2 }} />
+                <Line type="monotone" dataKey="value" stroke={lineColor} strokeWidth={2} isAnimationActive={false}
+                  dot={perDay.length <= 31 ? { r: 3, fill: lineColor, stroke: "#fff", strokeWidth: 2 } : false} activeDot={{ r: 5, fill: lineColor, stroke: "#fff", strokeWidth: 2 }} />
               </LineChart>
             </ResponsiveContainer>
           )}
@@ -160,7 +115,7 @@ export default function TruckCharts({ rows: allRows, from: fromAsked, to: toAske
               <Bar dataKey="value" radius={[0, 4, 4, 0]} maxBarSize={22} isAnimationActive={false} cursor="pointer"
                 onClick={(d: { name?: string }) => { const n = d?.name ?? ""; if (!n.startsWith("Others (")) setFocus(picked === n ? "" : n); }}
                 label={{ position: "right", fill: "#334155", fontSize: 12, formatter: (v: unknown) => Number(v).toLocaleString("en-IN", { maximumFractionDigits: 1 }) }}>
-                {bars.map((b) => <Cell key={b.name} fill={!picked || b.name === picked ? INK : FADED} />)}
+                {bars.map((b) => <Cell key={b.name} fill={b.name.startsWith("Others (") ? GREY : colorOf(b.name)} fillOpacity={!picked || b.name === picked ? 1 : 0.25} />)}
               </Bar>
             </BarChart>
           </ResponsiveContainer>

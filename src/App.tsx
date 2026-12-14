@@ -22,9 +22,6 @@ import Locations from "./pages/Locations";
 import Jobs from "./pages/Jobs";
 import Setup from "./pages/Setup";
 import Users from "./pages/Users";
-import Money from "./pages/Money";
-import MoneyEntry from "./pages/MoneyEntry";
-import Prices from "./pages/Prices";
 import Lab from "./pages/Lab";
 import Electricity from "./pages/Electricity";
 import Alerts from "./pages/Alerts";
@@ -51,9 +48,6 @@ const PAGES: Page[] = [
   { path: "/attendance", label: "Attendance", roles: ROLE_LIST, el: <Attendance />, need: (D, id, roles) => attendanceAccess(D, id, roles) !== "none" },
   { path: "/locations", label: "Locations", roles: ["Owner"], el: <Locations /> },
   { path: "/jobs", label: "Maintenance jobs", roles: ["Fitter", ...MGMT], el: <Jobs /> },
-  { path: "/money", label: "Money", roles: ["Owner", "Accountant"], el: <Money />, group: "Finance" },
-  { path: "/money-entry", label: "Money entry", roles: ["Owner", "Manager", "Accountant"], el: <MoneyEntry />, group: "Finance" },
-  { path: "/prices", label: "Prices and rates", roles: ["Owner"], el: <Prices />, group: "Finance" },
   { path: "/lab", label: "Lab", roles: ["Weighbridge", "Owner", "Manager", "Supervisor"], el: <Lab /> },
   { path: "/electricity", label: "Electricity", roles: MGMT, el: <Electricity /> },
   { path: "/alerts", label: "Alerts", roles: ["Owner", "Manager", "Supervisor", "Operator", "Security", "Fitter", "Store", "Weighbridge"], el: <Alerts /> },

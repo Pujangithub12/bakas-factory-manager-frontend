@@ -11,11 +11,14 @@ import { Button, ErrorText, Field, Modal, useRun } from "./ui";
 import PeriodPicker, { defaultPeriod, periodRange, type Period } from "./PeriodPicker";
 import ReceivedImport from "./ReceivedImport";
 import TruckCharts from "./TruckCharts";
+import { excelCharts } from "../lib/chartData";
 import { num, personName } from "../shared/rules";
 import { DAY, dayKey, fmtTime, type Row } from "../shared/time";
 
 const kg = (n: number) => Math.round(n).toLocaleString("en-IN");
 const NO_MAT = "(no material)";
+const WHAT = "Raw material received";
+const GROUPINGS = [{ key: "party", label: "Party" }, { key: "material", label: "Material" }, { key: "area", label: "Collected area" }, { key: "vehicle", label: "Vehicle" }, { key: "checked", label: "Checked by" }];
 const day10 = (v: unknown) => (v ? String(v).slice(0, 10) : "");
 
 /** One row of the tab: a weighbridge truck (`t`) or an imported row (`e`). `net` is null when an imported row has no weight. */
@@ -80,6 +83,10 @@ export default function Dispatch() {
   }, [searched]);
   const shown = material ? searched.filter((r) => (r.mat || NO_MAT) === material) : searched;
   const total = shown.reduce((s, r) => s + (r.net ?? 0), 0);
+  const chartRows = useMemo(
+    () => shown.filter((r) => r.day).map((r) => ({ day: r.day, tons: r.net == null ? null : r.net / 1000, by: { material: r.mat, party: r.party, area: r.area, vehicle: r.vehicle, checked: r.by } })),
+    [shown],
+  );
   const imported = shown.filter((r) => r.e);
   const onSite = D.weigh_ticket.filter((t) => t.direction === "in" && t.second_kg == null).length;
 
@@ -126,7 +133,7 @@ export default function Dispatch() {
     ], [
       ...shown.map((r, i) => [i + 1, r.wbsn || null, r.vehicle, r.mat, r.net == null ? null : Math.round(r.net), r.area, r.party, r.by, r.day ? { day: r.day } : null, r.day ? bsKey(r.day) : ""]),
       [null, null, "Total", null, Math.round(total)],
-    ]).catch((e) => setError(e instanceof Error ? e.message : "Could not make the Excel file"));
+    ], excelCharts(chartRows, from, to, period.kind === "all", WHAT, GROUPINGS)).catch((e) => setError(e instanceof Error ? e.message : "Could not make the Excel file"));
 
   const th = "border border-slate-300 bg-slate-100 px-3 py-2 text-left text-xs font-semibold uppercase tracking-wide text-slate-600";
   const td = "border border-slate-200 px-3 py-2";
@@ -175,9 +182,7 @@ export default function Dispatch() {
 
       {charts ? (
         <TruckCharts
-          rows={shown.filter((r) => r.day).map((r) => ({ day: r.day, tons: r.net == null ? null : r.net / 1000, by: { material: r.mat, party: r.party, area: r.area, vehicle: r.vehicle, checked: r.by } }))}
-          from={from} to={to} fit={period.kind === "all"} what="Raw material received"
-          groupings={[{ key: "material", label: "Material" }, { key: "party", label: "Supplier" }, { key: "area", label: "Collected area" }, { key: "vehicle", label: "Vehicle" }, { key: "checked", label: "Checked by" }]} />
+          rows={chartRows} from={from} to={to} fit={period.kind === "all"} what={WHAT} groupings={GROUPINGS} />
       ) : null}
 
       <div className="overflow-x-auto rounded-xl bg-white">
