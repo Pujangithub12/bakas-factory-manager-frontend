@@ -5,9 +5,10 @@ import { useEffect, useMemo, useRef, useState, type ClipboardEvent, type Keyboar
 import { useData } from "../lib/data";
 import { useAuth } from "../lib/auth";
 import { ApiError, newId, push } from "../lib/api";
-import { bsKey, fmtDay } from "../lib/nepali";
+import { bsKey, fmtDay, monthLabel, useDateMode } from "../lib/nepali";
 import PeriodPicker, { defaultPeriod, periodRange, type Period } from "./PeriodPicker";
 import TruckCharts from "./TruckCharts";
+import { excelCharts } from "../lib/chartData";
 import { Button, ErrorText, Modal } from "./ui";
 import { downloadXlsx } from "../lib/excelOut";
 import { headerFields, readDate, readKg, readSheetFile, type ImportRow } from "../lib/importSheet";
@@ -25,6 +26,7 @@ const COLS = [
   { key: "day", label: "Date", width: "w-36" },
 ] as const;
 type Col = (typeof COLS)[number]["key"];
+const GROUPINGS = [{ key: "party", label: "Party" }, { key: "vehicle", label: "Vehicle" }, { key: "checked", label: "Checked by" }];
 type Line = { key: string; ticket?: Row; entry?: Row; vals: Record<Col, string>; sort: string; away?: boolean };
 
 const day10 = (v: unknown) => (v ? String(v).slice(0, 10) : "");
@@ -126,7 +128,16 @@ export default function DispatchSheet({ kind }: { kind: "pellet" | "briquette" }
   const shown = lines.filter((l) => !needle || `${Object.values(l.vals).join(" ")} ${showDay(l.vals.day)} ${l.ticket?.challan_no ?? ""}`.toLowerCase().includes(needle));
   const awayCount = shown.filter((l) => l.away).length;
   const ahead = shown.filter((l) => l.vals.day > today).length;
+  const what = kind === "pellet" ? "Pellets dispatched" : "Briquettes dispatched";
+  const chartRows = useMemo(
+    () => shown.filter((l) => l.vals.day).map((l) => ({ day: l.vals.day, tons: l.vals.net_kg === "" ? null : Number(l.vals.net_kg) / 1000, by: { party: l.vals.party, vehicle: l.vals.vehicle_no, checked: l.vals.checked_name } })),
+    [shown],
+  );
   const totalKg = shown.reduce((n, l) => n + (Number(l.vals.net_kg) || 0), 0);
+  // "Exported": everything dispatched in the chosen month. Only on the month view, and not narrowed by the search box.
+  const [dateMode] = useDateMode();
+  const monthRows = period.kind === "month" ? lines.filter((l) => !l.away) : [];
+  const exportedKg = monthRows.reduce((n, l) => n + (Number(l.vals.net_kg) || 0), 0);
   const onSite = D.weigh_ticket.filter((t) => t.direction === "out" && !!product && t.material_id === product && t.second_kg == null).length;
 
   // After adding a row, put the cursor in its first cell once it is on screen.
@@ -335,7 +346,7 @@ export default function DispatchSheet({ kind }: { kind: "pellet" | "briquette" }
     ], [
       ...shown.map((l, i) => [i + 1, l.vals.wbsn, l.vals.vehicle_no, l.vals.net_kg === "" ? null : Number(l.vals.net_kg), l.vals.party, l.vals.checked_name, { day: l.vals.day }, showDay(l.vals.day)]),
       ...(totalKg ? [[null, null, "Total", totalKg]] : []),
-    ]).catch((e) => setError(e instanceof Error ? e.message : "Could not make the Excel file"));
+    ], excelCharts(chartRows, from, to, period.kind === "all", what, GROUPINGS)).catch((e) => setError(e instanceof Error ? e.message : "Could not make the Excel file"));
 
   const th = "border border-slate-300 bg-slate-100 px-2 py-1.5 text-left text-xs font-semibold uppercase tracking-wide text-slate-600";
   const td = "border border-slate-300 p-0";
@@ -361,17 +372,20 @@ export default function DispatchSheet({ kind }: { kind: "pellet" | "briquette" }
         </span>
         <input ref={fileInput} type="file" accept=".xlsx,.csv" className="hidden" onChange={(e) => pickFile(e.target.files?.[0])} />
       </div>
+      {period.kind === "month" ? (
+        <div className="inline-flex flex-wrap items-baseline gap-x-3 gap-y-1 rounded-xl border border-brand-200 bg-brand-50 px-4 py-2.5" aria-label="Exported this month">
+          <span className="text-xs font-semibold uppercase tracking-wide text-brand-800">Exported · {monthLabel(period.anchor, dateMode)}</span>
+          <span className="text-lg font-bold tabular-nums text-slate-900">{(exportedKg / 1000).toLocaleString("en-IN", { maximumFractionDigits: 2 })} t</span>
+          <span className="text-sm text-slate-600">{monthRows.length} truck{monthRows.length === 1 ? "" : "s"} · {Math.round(exportedKg).toLocaleString("en-IN")} kg</span>
+        </div>
+      ) : null}
       {error ? <p className="text-sm font-semibold text-red-700">{error}</p> : null}
       {notice ? <p className="text-sm font-semibold text-emerald-700">{notice}</p> : null}
       {importing ? <ImportPreview kind={kind} product={product} file={importing.name} rows={importing.rows} onClose={() => setImporting(null)} onDone={(msg) => { setImporting(null); setNotice(msg); }} /> : null}
 
       {charts ? (
         <TruckCharts
-          rows={shown.filter((l) => l.vals.day).map((l) => {
-            return { day: l.vals.day, tons: l.vals.net_kg === "" ? null : Number(l.vals.net_kg) / 1000, by: { party: l.vals.party, vehicle: l.vals.vehicle_no, checked: l.vals.checked_name } };
-          })}
-          from={from} to={to} fit={period.kind === "all"} what={kind === "pellet" ? "Pellets dispatched" : "Briquettes dispatched"}
-          groupings={[{ key: "party", label: "Party" }, { key: "vehicle", label: "Vehicle" }, { key: "checked", label: "Checked by" }]} />
+          rows={chartRows} from={from} to={to} fit={period.kind === "all"} what={what} groupings={GROUPINGS} />
       ) : null}
 
       <div className="overflow-x-auto rounded-xl bg-white">
