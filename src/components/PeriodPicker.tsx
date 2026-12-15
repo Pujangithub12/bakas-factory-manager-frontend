@@ -40,8 +40,6 @@ const KINDS: { value: Period["kind"]; label: string }[] = [
   { value: "month", label: "A month" },
   { value: "range", label: "Custom date" },
   { value: "7", label: "Last 7 days" },
-  { value: "30", label: "Last 30 days" },
-  { value: "90", label: "Last 90 days" },
   { value: "all", label: "All time" },
 ];
 const sel = "rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm";
@@ -74,7 +72,9 @@ export default function PeriodPicker({ value, onChange }: { value: Period; onCha
         const kind = e.target.value as Period["kind"];
         // A range starts as the last 7 days, ready to change on the calendar.
         if (kind === "range") return onChange({ kind, anchor: addDays(today, -6), end: today });
-        onChange({ kind, anchor: value.anchor > today ? today : value.anchor });
+        // Leaving a custom range: start from its last day, the most recent one, not its first.
+        const from = value.kind === "range" ? value.end ?? value.anchor : value.anchor;
+        onChange({ kind, anchor: from > today ? today : from });
       }} className={sel}>
         {KINDS.map((k) => <option key={k.value} value={k.value}>{k.label}</option>)}
       </select>

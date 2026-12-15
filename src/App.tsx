@@ -22,14 +22,10 @@ import Locations from "./pages/Locations";
 import Jobs from "./pages/Jobs";
 import Setup from "./pages/Setup";
 import Users from "./pages/Users";
-import Money from "./pages/Money";
-import MoneyEntry from "./pages/MoneyEntry";
-import Prices from "./pages/Prices";
 import Lab from "./pages/Lab";
 import Electricity from "./pages/Electricity";
 import Alerts from "./pages/Alerts";
 import Vehicles from "./pages/Vehicles";
-import PhoneApp from "./pages/PhoneApp";
 import Store from "./pages/Store";
 import PurchaseRequests from "./pages/PurchaseRequests";
 import Planning from "./pages/Planning";
@@ -51,14 +47,10 @@ const PAGES: Page[] = [
   { path: "/attendance", label: "Attendance", roles: ROLE_LIST, el: <Attendance />, need: (D, id, roles) => attendanceAccess(D, id, roles) !== "none" },
   { path: "/locations", label: "Locations", roles: ["Owner"], el: <Locations /> },
   { path: "/jobs", label: "Maintenance jobs", roles: ["Fitter", ...MGMT], el: <Jobs /> },
-  { path: "/money", label: "Money", roles: ["Owner", "Accountant"], el: <Money />, group: "Finance" },
-  { path: "/money-entry", label: "Money entry", roles: ["Owner", "Manager", "Accountant"], el: <MoneyEntry />, group: "Finance" },
-  { path: "/prices", label: "Prices and rates", roles: ["Owner"], el: <Prices />, group: "Finance" },
   { path: "/lab", label: "Lab", roles: ["Weighbridge", "Owner", "Manager", "Supervisor"], el: <Lab /> },
   { path: "/electricity", label: "Electricity", roles: MGMT, el: <Electricity /> },
   { path: "/alerts", label: "Alerts", roles: ["Owner", "Manager", "Supervisor", "Operator", "Security", "Fitter", "Store", "Weighbridge"], el: <Alerts /> },
   { path: "/vehicles", label: "Vehicles & fuel", roles: ["Driver", ...MGMT], el: <Vehicles /> },
-  { path: "/phone-app", label: "Phone app", roles: ["Owner", "Manager"], el: <PhoneApp /> },
   { path: "/store", label: "Store", roles: ["Store", "Fitter", "Owner", "Manager", "Supervisor", "Accountant"], el: <Store /> },
   { path: "/purchase-requests", label: "Purchase requests", roles: ROLE_LIST, el: <PurchaseRequests /> },
   { path: "/planning", label: "Planning", roles: MGMT, el: <Planning /> },

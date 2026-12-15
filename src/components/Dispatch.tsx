@@ -143,11 +143,6 @@ export default function Dispatch() {
     <div className="space-y-3">
       <div className="flex flex-wrap items-center gap-2">
         <PeriodPicker value={period} onChange={setPeriod} />
-        <select aria-label="Material" value={material} onChange={(e) => setMaterial(e.target.value)} className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm">
-          <option value="">All materials</option>
-          {byMaterial.map(([name]) => <option key={name} value={name}>{name}</option>)}
-          {material && !byMaterial.some(([n]) => n === material) ? <option value={material}>{material}</option> : null}
-        </select>
         <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search W.S.N., vehicle, party, material, area" className="w-72 rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm" />
         <span className="text-sm text-slate-500">{shown.length} trucks · {kg(total)} kg{onSite ? ` · ${onSite} still on site (not weighed out yet)` : ""}</span>
         <span className="ml-auto flex gap-2">
