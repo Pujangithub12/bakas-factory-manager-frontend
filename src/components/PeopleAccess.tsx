@@ -65,7 +65,7 @@ export function AccessModal({ onClose, onSaved }: { onClose: () => void; onSaved
   const [list, setList] = useState<PeopleList>(() => ({ ...peopleList(D) }));
   // Those who can open the Security page.
   const people = D.person
-    .filter((p) => p.active && !rolesOf(D, p.id).includes("Owner") && rolesOf(D, p.id).some((r) => r === "Security" || r === "Supervisor" || r === "Manager"))
+    .filter((p) => p.active && !rolesOf(D, p.id).includes("Owner") && rolesOf(D, p.id).some((r) => r === "Security" || r === "Engineer" || r === "Manager"))
     .sort((a, b) => a.full_name.localeCompare(b.full_name))
     .filter((p) => p.full_name.toLowerCase().includes(q.trim().toLowerCase()));
 
@@ -84,7 +84,7 @@ export function AccessModal({ onClose, onSaved }: { onClose: () => void; onSaved
 
   return (
     <Modal title="Who can edit or delete people" onClose={onClose} wide>
-      <p className="mb-3 text-sm text-slate-500">You (the Owner) always can. Tick anyone else who may do it on the Security page. They can change workers and people below them, never the Owner or someone at their own level. Only security guards, Supervisors and Managers are listed, because only they can open that page.</p>
+      <p className="mb-3 text-sm text-slate-500">You (the Owner) always can. Tick anyone else who may do it on the Security page. They can change workers and people below them, never the Owner or someone at their own level. Only security guards, Engineers and Managers are listed, because only they can open that page.</p>
       <Field label="Search" value={q} onChange={setQ} placeholder="Name" />
       <div className="mt-3 max-h-[55vh] overflow-y-auto rounded-xl border border-slate-200">
         <table className="w-full text-left text-sm">

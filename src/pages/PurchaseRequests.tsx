@@ -39,7 +39,7 @@ function useAccess() {
   return {
     me: session!.person.id,
     approve: canApprovePR(D, session!.person.id, roles),
-    store: hasRole(roles, "Store", "Owner", "Manager", "Supervisor"),
+    store: hasRole(roles, "Store", "Owner", "Manager", "Engineer"),
     owner: seesMoney(roles),
     isOwner: roles.includes("Owner"),
   };

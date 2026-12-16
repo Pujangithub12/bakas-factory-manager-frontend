@@ -53,7 +53,7 @@ export default function DispatchSheet({ kind }: { kind: "pellet" | "briquette" }
   const focusNext = useRef<string | null>(null);
   const { from, to } = periodRange(period);
   useEffect(() => needDays(Math.ceil((Date.now() - Date.parse(`${from}T00:00:00Z`)) / DAY) + 3), [from, needDays]);
-  const canEdit = session!.roles.some((r) => ["Store", "Owner", "Manager", "Supervisor"].includes(r));
+  const canEdit = session!.roles.some((r) => ["Store", "Owner", "Manager", "Engineer"].includes(r));
   const fileInput = useRef<HTMLInputElement>(null);
   const [importing, setImporting] = useState<{ name: string; rows: ImportRow[] } | null>(null);
   const [notice, setNotice] = useState("");

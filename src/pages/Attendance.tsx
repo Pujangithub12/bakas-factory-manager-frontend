@@ -92,7 +92,7 @@ export default function Attendance() {
   const access = attendanceAccess(D, me, roles);
   const isOwner = roles.includes("Owner");
   // The server sends a year of history to management and a month to anyone else.
-  const cap = roles.some((r) => r === "Owner" || r === "Manager" || r === "Supervisor") ? 400 : 31;
+  const cap = roles.some((r) => r === "Owner" || r === "Manager" || r === "Engineer") ? 400 : 31;
   const [tab, setTab] = useState<"daily" | "monthly" | "individual">("daily");
   const [personId, setPersonId] = useState<string | null>(null);
   // Any day in the month shown on the Monthly and Individual tabs.
@@ -776,7 +776,7 @@ function AccessModal({ me, onClose }: { me: string; onClose: () => void }) {
 
   return (
     <Modal title="Attendance access" onClose={onClose} wide>
-      <p className="mb-3 text-sm text-slate-500">You (the Owner) can always view and mark. <b>Default</b>: Managers and Supervisors can view and mark, everyone else has no access. Marking also keeps its day limits: a Manager the last 30 days, anyone else today and yesterday.</p>
+      <p className="mb-3 text-sm text-slate-500">You (the Owner) can always view and mark. <b>Default</b>: Managers and Engineers can view and mark, everyone else has no access. Marking also keeps its day limits: a Manager the last 30 days, anyone else today and yesterday.</p>
       <Field label="Search" value={q} onChange={setQ} placeholder="Name" />
       <div className="mt-3 max-h-[55vh] overflow-y-auto rounded-xl border border-slate-200">
         <table className="w-full text-left text-sm">

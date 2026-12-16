@@ -43,9 +43,9 @@ export default function Dispatch() {
   useEffect(() => setPicked(new Set()), [from, to]);
   const roles = session!.roles;
   // The weighbridge clerk and management may fill in a missing collected area.
-  const canEdit = roles.some((r) => ["Weighbridge", "Owner", "Manager", "Supervisor"].includes(r));
+  const canEdit = roles.some((r) => ["Weighbridge", "Owner", "Manager", "Engineer"].includes(r));
   // The store and the weighbridge clerk (and management) may import old trucks and delete imported rows.
-  const canImport = roles.some((r) => ["Store", "Weighbridge", "Owner", "Manager", "Supervisor"].includes(r));
+  const canImport = roles.some((r) => ["Store", "Weighbridge", "Owner", "Manager", "Engineer"].includes(r));
 
   const today = dayKey();
   const until = to >= today ? "9999-12-31" : to; // rows dated ahead stay in view while the period reaches today

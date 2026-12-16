@@ -128,7 +128,7 @@ export function PersonModal({ D, personId, from, to, onClose }: { D: Data; perso
     <Modal title={p.full_name} onClose={onClose} wide>
       <div className="space-y-4 text-sm">
         <p className="text-slate-600">{rolesOf(D, p.id).join(", ") || "No role"}{p.mobile ? ` · ${p.mobile}` : ""} · {fmtDateTime(from.toISOString())} to {fmtDateTime(to.toISOString())}</p>
-        {!p.checked ? <p className="rounded-lg bg-amber-50 px-3 py-2 text-amber-800">New worker, registered {fmtDateTime(p.registered_at)} by {personName(D, p.registered_by)}. The supervisor has not checked the details yet.</p> : null}
+        {!p.checked ? <p className="rounded-lg bg-amber-50 px-3 py-2 text-amber-800">New worker, registered {fmtDateTime(p.registered_at)} by {personName(D, p.registered_by)}. The engineer has not checked the details yet.</p> : null}
         <div className="grid grid-cols-3 gap-3">
           <Fig label="Times on site" value={String(att.length)} />
           <Fig label="On machines" value={hrs(runMs)} />

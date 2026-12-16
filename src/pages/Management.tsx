@@ -7,7 +7,7 @@ import LogSheets from "./LogSheets";
 import Machines from "./Machines";
 import Crew from "./Crew";
 
-const MGMT = ["Owner", "Manager", "Supervisor"];
+const MGMT = ["Owner", "Manager", "Engineer"];
 export const MANAGEMENT_TABS = [
   { key: "log-sheets", label: "Log sheets", roles: ["Operator", ...MGMT] },
   { key: "machines", label: "Machines", roles: ["Operator", ...MGMT] },

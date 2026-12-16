@@ -18,7 +18,7 @@ const day = (v: any) => fmtDateTime(v).replace(/ \d\d:\d\d$/, "");
 /** The driver's screen for everyone who may open this page; management also gets the diesel report below it. */
 export default function Vehicles() {
   const { session } = useAuth();
-  const mgmt = session!.roles.some((r) => r === "Owner" || r === "Manager" || r === "Supervisor");
+  const mgmt = session!.roles.some((r) => r === "Owner" || r === "Manager" || r === "Engineer");
   return (
     <div className="space-y-8">
       <DriverPanel />

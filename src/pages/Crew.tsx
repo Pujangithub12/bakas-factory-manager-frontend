@@ -7,7 +7,7 @@ import { Badge, Button, Card, Check, ErrorText, Field, Modal, PageHeader, Select
 import { onSiteMap, rolesOf } from "../shared/rules";
 import { fmtTime, nextShiftWindow, shiftWindow, type Row, type ShiftWindow } from "../shared/time";
 
-const IN_CHARGE_ROLES = ["Supervisor", "Manager", "Operator", "Fitter"];
+const IN_CHARGE_ROLES = ["Engineer", "Manager", "Operator", "Fitter"];
 
 export default function Crew() {
   const { D, reload } = useData();
@@ -37,7 +37,7 @@ export default function Crew() {
 
   return (
     <div>
-      <PageHeader title="Shift & crew" sub="The person in charge gets the supervisor screens on their phone for that shift." />
+      <PageHeader title="Shift & crew" sub="The person in charge gets the engineer screens on their phone for that shift." />
       <div className="mb-4"><ErrorText text={error} /></div>
       <div className="mb-6 grid gap-3 md:grid-cols-2">{block("In charge now", now)}{block("In charge next shift", next)}</div>
 

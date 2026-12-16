@@ -27,7 +27,7 @@ export default function Prices() {
     for (const p of products) x[`vat:${p.id}`] = String(vatRate(D, p.id));
     x.ded = String(dedPct(D)); x.diesel = String(num(settingOf(D, "diesel_rate")));
     x.peak = String(num(T?.peak_rate)); x.off = String(num(T?.offpeak_rate)); x.normal = String(num(T?.normal_rate)); x.demand = String(num(T?.demand_per_kva)); x.kva = String(num(T?.billed_kva));
-    for (const r of ["Operator", "Helper", "Driver", "Fitter", "Security", "Supervisor", "Weighbridge", "Store", "Manager"]) x[`wage:${r}`] = String(wage(D, r));
+    for (const r of ["Operator", "Helper", "Driver", "Fitter", "Security", "Engineer", "Weighbridge", "Store", "Manager"]) x[`wage:${r}`] = String(wage(D, r));
     setV(x);
   }, [D, v]);
   const set = (k: string) => (val: string) => { setSaved(false); setV((x) => ({ ...x, [k]: val.replace(/[^\d.]/g, "") })); };

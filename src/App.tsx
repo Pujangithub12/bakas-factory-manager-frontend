@@ -28,7 +28,7 @@ import Store from "./pages/Store";
 import PurchaseRequests from "./pages/PurchaseRequests";
 import Planning from "./pages/Planning";
 
-const MGMT = ["Owner", "Manager", "Supervisor"];
+const MGMT = ["Owner", "Manager", "Engineer"];
 /** `group`: shown inside a folding section of the side bar with that name.
  *  `via`: no side bar link for someone who has that other page, because they reach this one from there. */
 type Page = { path: string; label: string; roles: readonly string[]; el: ReactElement; need?: (D: Data, id: string, roles: string[]) => boolean; group?: string; via?: string };
@@ -36,7 +36,7 @@ const PAGES: Page[] = [
   { path: "/dashboard", label: "Dashboard", roles: ["Owner", "Manager", "Accountant"], el: <Dashboard /> },
   // Log sheets, Machines and Shift & crew, one tab each.
   { path: "/management", label: "Management", roles: ["Operator", ...MGMT], el: <Management /> },
-  { path: "/machine-details", label: "Machine details", roles: ["Owner", "Manager", "Supervisor", "Fitter", "Operator"], el: <MachineDetails />, via: "/management" },
+  { path: "/machine-details", label: "Machine details", roles: ["Owner", "Manager", "Engineer", "Fitter", "Operator"], el: <MachineDetails />, via: "/management" },
   { path: "/weighbridge", label: "Weighbridge", roles: ["Weighbridge", "Owner", "Manager"], el: <Weighbridge />, group: "Weighbridge" },
   { path: "/yards", label: "Yards & batches", roles: MGMT, el: <Yards />, group: "Weighbridge" },
   { path: "/gate", label: "Security", roles: ["Security", ...MGMT], el: <Gate /> },
@@ -44,11 +44,11 @@ const PAGES: Page[] = [
   { path: "/attendance", label: "Attendance", roles: ROLE_LIST, el: <Attendance />, need: (D, id, roles) => attendanceAccess(D, id, roles) !== "none" },
   { path: "/locations", label: "Locations", roles: ["Owner"], el: <Locations /> },
   { path: "/jobs", label: "Maintenance jobs", roles: ["Fitter", ...MGMT], el: <Jobs /> },
-  { path: "/lab", label: "Lab", roles: ["Weighbridge", "Owner", "Manager", "Supervisor"], el: <Lab /> },
+  { path: "/lab", label: "Lab", roles: ["Weighbridge", "Owner", "Manager", "Engineer"], el: <Lab /> },
   { path: "/electricity", label: "Electricity", roles: MGMT, el: <Electricity /> },
-  { path: "/alerts", label: "Alerts", roles: ["Owner", "Manager", "Supervisor", "Operator", "Security", "Fitter", "Store", "Weighbridge"], el: <Alerts /> },
+  { path: "/alerts", label: "Alerts", roles: ["Owner", "Manager", "Engineer", "Operator", "Security", "Fitter", "Store", "Weighbridge"], el: <Alerts /> },
   { path: "/vehicles", label: "Vehicles & fuel", roles: ["Driver", ...MGMT], el: <Vehicles /> },
-  { path: "/store", label: "Store", roles: ["Store", "Fitter", "Owner", "Manager", "Supervisor", "Accountant"], el: <Store /> },
+  { path: "/store", label: "Store", roles: ["Store", "Fitter", "Owner", "Manager", "Engineer", "Accountant"], el: <Store /> },
   { path: "/purchase-requests", label: "Purchase requests", roles: ROLE_LIST, el: <PurchaseRequests /> },
   { path: "/planning", label: "Planning", roles: MGMT, el: <Planning /> },
   { path: "/users", label: "Users & roles", roles: ["Owner", "Manager"], el: <Users /> },

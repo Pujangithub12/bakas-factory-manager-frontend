@@ -47,7 +47,7 @@ function JobModal({ job, onClose }: { job: Row; onClose: () => void }) {
   const { session } = useAuth();
   const me = session!.person.id;
   const roles = session!.roles;
-  const mgmt = roles.some((r) => ["Owner", "Manager", "Supervisor"].includes(r));
+  const mgmt = roles.some((r) => ["Owner", "Manager", "Engineer"].includes(r));
   const fitter = mgmt || roles.some((r) => r === "Fitter");
   const [work, setWork] = useState("");
   const [parts, setParts] = useState("");

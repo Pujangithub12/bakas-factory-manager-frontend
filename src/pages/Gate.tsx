@@ -119,7 +119,7 @@ export default function Gate() {
 function RegisterModal({ onClose, onSaved }: { onClose: () => void; onSaved: () => void }) {
   const { D } = useData();
   const { session } = useAuth();
-  const mgmt = session!.roles.some((r) => ["Owner", "Manager", "Supervisor"].includes(r));
+  const mgmt = session!.roles.some((r) => ["Owner", "Manager", "Engineer"].includes(r));
   const [f, setF] = useState({ name: "", mobile: "", address: "", idNo: "", role: "" });
   const { busy, error, run } = useRun(onSaved);
   const set = (k: keyof typeof f) => (v: string) => setF((x) => ({ ...x, [k]: v }));
@@ -131,7 +131,7 @@ function RegisterModal({ onClose, onSaved }: { onClose: () => void; onSaved: () 
         <Field label="Address (optional)" value={f.address} onChange={set("address")} />
         <Field label="ID no. (optional)" value={f.idNo} onChange={set("idNo")} />
         <Select label="Works as (optional)" placeholder="Not set" value={f.role} onChange={set("role")} options={ROLE_LIST.filter((r) => grantableRoles(session!.roles).includes(r)).map((r) => ({ value: r, label: r }))} />
-        <p className="text-xs text-slate-500">They are checked in when you save. They show as "New" until the supervisor confirms their details.</p>
+        <p className="text-xs text-slate-500">They are checked in when you save. They show as "New" until the engineer confirms their details.</p>
         <ErrorText text={error} />
         <div className="flex justify-end gap-2">
           <Button kind="ghost" onClick={onClose}>Cancel</Button>
@@ -153,7 +153,7 @@ function Visitors() {
   const { D, reload } = useData();
   const { session } = useAuth();
   const me = session!.person.id;
-  const canWrite = session!.roles.some((r) => ["Security", "Owner", "Manager", "Supervisor"].includes(r));
+  const canWrite = session!.roles.some((r) => ["Security", "Owner", "Manager", "Engineer"].includes(r));
   const [adding, setAdding] = useState(false);
   const [passId, setPassId] = useState<string | null>(null);
   const { busy, error, run } = useRun(reload);

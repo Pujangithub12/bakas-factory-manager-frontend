@@ -24,7 +24,7 @@ export default function DriverPanel() {
   const { session } = useAuth();
   const me = session!.person.id;
   const name = session!.person.full_name;
-  const mgmt = session!.roles.some((r) => r === "Owner" || r === "Manager" || r === "Supervisor");
+  const mgmt = session!.roles.some((r) => r === "Owner" || r === "Manager" || r === "Engineer");
   // Vehicles are a setup list: only the Owner and a Manager add them.
   const canAdd = session!.roles.some((r) => r === "Owner" || r === "Manager");
   const [adding, setAdding] = useState(false);
@@ -36,7 +36,7 @@ export default function DriverPanel() {
   const [now, setNow] = useState(Date.now());
   useEffect(() => { const t = setInterval(() => setNow(Date.now()), 30_000); return () => clearInterval(t); }, []);
 
-  // A driver sees the vehicles the supervisor ticked for them; management sees them all.
+  // A driver sees the vehicles the engineer ticked for them; management sees them all.
   const vehicles = D.vehicle
     .filter((v) => mgmt || D.driver_vehicle.some((o) => o.person_id === me && o.vehicle_id === v.id))
     .sort((a, b) => String(a.name).localeCompare(String(b.name)));
@@ -105,7 +105,7 @@ export default function DriverPanel() {
 
       {!v ? (
         <p className="rounded-xl border border-slate-200 bg-white p-6 text-center text-sm text-slate-500">
-          {mgmt ? "No vehicles set up yet." : "No vehicle is set up for you yet. The supervisor ticks your vehicles."}
+          {mgmt ? "No vehicles set up yet." : "No vehicle is set up for you yet. The engineer ticks your vehicles."}
         </p>
       ) : (
         <>

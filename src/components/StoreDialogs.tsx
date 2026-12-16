@@ -189,7 +189,7 @@ export function ReceiveDialog({ itemId, prId: pre, onClose }: { itemId?: string;
 }
 
 /** Who may add store items: the store, maintenance and management (the server's rule for store_item). */
-export const canAddItem = (roles: string[]) => roles.some((r) => ["Store", "Fitter", "Owner", "Manager", "Supervisor"].includes(r));
+export const canAddItem = (roles: string[]) => roles.some((r) => ["Store", "Fitter", "Owner", "Manager", "Engineer"].includes(r));
 
 /** The item list with a "New item" button beside it, for those who may add items. A new item is selected as soon as it is added. */
 export function ItemPicker({ value, onChange, label, title = "Item", placeholder }: { value: string; onChange: (id: string) => void; label: (i: Row) => string; title?: string; placeholder?: string }) {

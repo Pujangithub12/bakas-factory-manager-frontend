@@ -8,7 +8,7 @@ const ms = (v: any) => new Date(v).getTime();
 const byTime = (key: string) => (a: Row, b: Row) => ms(a[key]) - ms(b[key]);
 export const pad = (n: number, w: number) => String(n).padStart(w, "0");
 
-export const MANAGEMENT = ["Owner", "Manager", "Supervisor"];
+export const MANAGEMENT = ["Owner", "Manager", "Engineer"];
 export const isManagement = (roles: string[]) => roles.some((r) => MANAGEMENT.includes(r));
 export const hasRole = (roles: string[], ...want: string[]) => roles.some((r) => want.includes(r));
 
@@ -83,8 +83,8 @@ export function accessList(D: Data): Record<string, AttAccess> {
   const v = D.setting?.find((s) => s.key === ATT_ACCESS_KEY)?.value;
   return v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, AttAccess>) : {};
 }
-/** Without an entry on the list: Owner, Manager and Supervisor mark; everyone else has no access. */
-export const defaultAccess = (roles: string[]): AttAccess => (roles.some((r) => r === "Owner" || r === "Manager" || r === "Supervisor") ? "edit" : "none");
+/** Without an entry on the list: Owner, Manager and Engineer mark; everyone else has no access. */
+export const defaultAccess = (roles: string[]): AttAccess => (roles.some((r) => r === "Owner" || r === "Manager" || r === "Engineer") ? "edit" : "none");
 /** What this person may do with the sheet. The Owner always marks. */
 export function attendanceAccess(D: Data, personId: string, roles: string[]): AttAccess {
   if (roles.includes("Owner")) return "edit";
@@ -213,7 +213,7 @@ export function machineStatus(D: Data, m: Row): MachineStatus {
   return { state: "idle", bypass: false, openJobCount: jobs.length };
 }
 
-/** Every operator can run the briquette machine and both chippers; the rest are ticked by the supervisor. */
+/** Every operator can run the briquette machine and both chippers; the rest are ticked by the engineer. */
 export function canRun(D: Data, personId: string, m: Row, roles: string[]): boolean {
   if (isManagement(roles)) return true;
   if (!roles.includes("Operator")) return false;
@@ -590,7 +590,7 @@ export function alertsAll(D: Data, now = Date.now()): AppAlert[] {
 
 const ALERT_AREAS: Record<string, string[] | null> = {
   Owner: null, Manager: null,
-  Supervisor: ["Machines", "Log sheets", "Electricity", "People", "Gate", "Maintenance plan"],
+  Engineer: ["Machines", "Log sheets", "Electricity", "People", "Gate", "Maintenance plan"],
   Operator: ["Machines", "Log sheets", "Electricity"], Security: ["Gate", "People"], Weighbridge: ["Weighbridge", "Raw material", "Lab"],
   Fitter: ["Machines", "Maintenance plan", "Store"], Store: ["Store", "Purchase requests"], Driver: [],
 };

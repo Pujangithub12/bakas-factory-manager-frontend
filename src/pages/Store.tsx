@@ -25,7 +25,7 @@ export default function Store() {
   const { D } = useData();
   const { session } = useAuth();
   const roles = session!.roles;
-  const canStore = roles.some((r) => ["Store", "Owner", "Manager", "Supervisor"].includes(r));
+  const canStore = roles.some((r) => ["Store", "Owner", "Manager", "Engineer"].includes(r));
   const money = seesMoney(roles);
   const [tab, setTab] = useState<Tab>("out");
   const [q, setQ] = useState("");

@@ -5,7 +5,7 @@ import { Button, Card, Modal, PageHeader } from "../components/ui";
 import { cls } from "../lib/util";
 import { alertsAll, type AppAlert } from "../shared/rules";
 
-/** What each role sees. Owner, Manager and Supervisor see everything. */
+/** What each role sees. Owner, Manager and Engineer see everything. */
 const AREAS: Record<string, string[]> = {
   Operator: ["Machines", "Log sheets", "Electricity"],
   Security: ["Gate", "People"],
@@ -40,7 +40,7 @@ export default function Alerts() {
 
   const list = useMemo(() => {
     const all = alertsAll(D).slice().sort((a, b) => TONE_ORDER[a.tone] - TONE_ORDER[b.tone] || b.at - a.at);
-    if (roles.some((r) => ["Owner", "Manager", "Supervisor"].includes(r))) return all;
+    if (roles.some((r) => ["Owner", "Manager", "Engineer"].includes(r))) return all;
     const areas = new Set(roles.flatMap((r) => AREAS[r] ?? []));
     return all.filter((a) => areas.has(a.area));
   }, [D, roles]);
