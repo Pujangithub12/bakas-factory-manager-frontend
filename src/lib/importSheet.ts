@@ -1,11 +1,13 @@
 // Reads a dispatch sheet from Excel (.xlsx) or CSV into rows the store's dispatch sheet can take. The columns are found by
-// their names (S.N., WSN, Vehicle No., Net Wt. (kg), Party Ref. (Customer), Checked By, Date), in any order; a sheet without names is read
-// in the order the Download for Excel button writes them.
+// their names (S.N., WSN, Vehicle No., Net Wt. (kg), Party Ref. (Customer), Sub Party, Location, Checked By, Date), in any order; a sheet
+// without names is read in the order the Download for Excel button writes them.
 import { fromBS, toBS } from "./nepali";
 
 /** `net_kg`: whole kilograms as digits, or "" when the sheet has none. */
-export type ImportRow = { line: number; wbsn: string; vehicle_no: string; material: string; net_kg: string; area: string; party: string; checked_name: string; day: string; badDate: boolean };
-export type Field = "wbsn" | "vehicle_no" | "material" | "net_kg" | "area" | "party" | "checked_name" | "day";
+export type ImportRow = { line: number; wbsn: string; vehicle_no: string; material: string; net_kg: string; area: string; party: string; sub_party: string; location: string; checked_name: string; day: string; badDate: boolean };
+export type Field = "wbsn" | "vehicle_no" | "material" | "net_kg" | "area" | "party" | "sub_party" | "location" | "checked_name" | "day";
+/** Which sheet is being read: Received has Material and Collected area; the dispatch sheets have Sub Party and Location instead. */
+export type Sheet = "received" | "dispatch";
 type Cell = string | number | boolean | Date | null | undefined;
 
 const DAY_MS = 86_400_000;
@@ -14,9 +16,13 @@ const latin = (s: string) => s.replace(/[०-९]/g, (d) => String(NP.indexOf(d)
 const norm = (v: Cell) => latin(String(v ?? "")).toLowerCase().replace(/[^a-z0-9]/g, "");
 
 /** Which field a heading names, if any. "S.N." is the row number and is not read. */
-function fieldOf(heading: Cell): Field | null {
+function fieldOf(heading: Cell, sheet: Sheet = "received"): Field | null {
   const h = norm(heading);
   if (!h || h === "sn" || h === "sno" || h === "snumber") return null;
+  if (sheet === "dispatch") {
+    if (h.includes("subparty") || h.includes("subcustomer")) return "sub_party";
+    if (h === "location" || h.startsWith("location")) return "location";
+  }
   if (h === "wsn" || h === "wbsn" || h.startsWith("wsn") || h.includes("weighbridge") || h === "wbs") return "wbsn";
   if (h.includes("vehicle") || h.includes("truck") || h === "gadino") return "vehicle_no";
   if (h.includes("weight") || h.includes("wt") || h.startsWith("net") || h === "kg") return "net_kg";
@@ -42,8 +48,8 @@ export function readKg(v: Cell): number | null {
 const fullYear = (t: string) => (t.length === 4 ? Number(t) : 2000 + Number(t));
 
 /** If a pasted or read row is a heading row (it names at least two of the columns), which column each cell is; otherwise null. */
-export function headerFields(cells: Cell[]): (Field | null)[] | null {
-  const f = cells.map(fieldOf);
+export function headerFields(cells: Cell[], sheet: Sheet = "received"): (Field | null)[] | null {
+  const f = cells.map((c) => fieldOf(c, sheet));
   return new Set(f.filter(Boolean)).size >= 2 ? f : null;
 }
 
@@ -89,24 +95,28 @@ const text = (v: Cell) => {
 };
 
 /** The rows of a sheet as records. Throws with a plain reason when it cannot tell which column is which. */
-export function sheetRows(rows: Cell[][]): ImportRow[] {
+export function sheetRows(rows: Cell[][], sheet: Sheet = "received"): ImportRow[] {
   // The heading row: the first of the top ten that names at least two of the columns.
   let head = -1;
   let cols: (Field | null)[] = [];
   for (let i = 0; i < Math.min(10, rows.length); i++) {
-    const f = rows[i].map(fieldOf);
+    const f = rows[i].map((c) => fieldOf(c, sheet));
     if (new Set(f.filter(Boolean)).size >= 2) { head = i; cols = f; break; }
   }
   if (head < 0) {
     // No names: the order Download for Excel writes, S.N. first.
     const width = Math.max(0, ...rows.slice(0, 10).map((r) => r.length));
-    if (width !== 6 && width !== 7) throw new Error("Could not find the column names. The first row should name the columns: S.N., WSN, Vehicle No., Net Wt. (kg), Party Ref. (Customer), Checked By, Date.");
-    // Sheets downloaded before the weight column was added have six columns.
-    cols = width === 7 ? [null, "wbsn", "vehicle_no", "net_kg", "party", "checked_name", "day"] : [null, "wbsn", "vehicle_no", "party", "checked_name", "day"];
+    const names = sheet === "dispatch" ? "S.N., WSN, Vehicle No., Net Wt. (kg), Party Ref. (Customer), Sub Party, Location, Checked By, Date" : "S.N., WSN, Vehicle No., Net Wt. (kg), Party Ref. (Customer), Checked By, Date";
+    const orders: Record<number, (Field | null)[]> = sheet === "dispatch"
+      ? { 9: [null, "wbsn", "vehicle_no", "net_kg", "party", "sub_party", "location", "checked_name", "day"], 7: [null, "wbsn", "vehicle_no", "net_kg", "party", "checked_name", "day"], 6: [null, "wbsn", "vehicle_no", "party", "checked_name", "day"] }
+      // Sheets downloaded before the weight column was added have six columns.
+      : { 7: [null, "wbsn", "vehicle_no", "net_kg", "party", "checked_name", "day"], 6: [null, "wbsn", "vehicle_no", "party", "checked_name", "day"] };
+    if (!orders[width]) throw new Error(`Could not find the column names. The first row should name the columns: ${names}.`);
+    cols = orders[width];
   }
   const out: ImportRow[] = [];
   for (let i = head + 1; i < rows.length; i++) {
-    const r: ImportRow = { line: i + 1, wbsn: "", vehicle_no: "", material: "", net_kg: "", area: "", party: "", checked_name: "", day: "", badDate: false };
+    const r: ImportRow = { line: i + 1, wbsn: "", vehicle_no: "", material: "", net_kg: "", area: "", party: "", sub_party: "", location: "", checked_name: "", day: "", badDate: false };
     cols.forEach((f, c) => {
       if (!f) return;
       const v = rows[i][c];
@@ -152,12 +162,12 @@ export function parseCsv(src: string): string[][] {
 }
 
 /** Reads an .xlsx or .csv file (first sheet). */
-export async function readSheetFile(file: File): Promise<ImportRow[]> {
+export async function readSheetFile(file: File, sheet: Sheet = "received"): Promise<ImportRow[]> {
   const name = file.name.toLowerCase();
-  if (name.endsWith(".csv")) return sheetRows(parseCsv(await file.text()));
+  if (name.endsWith(".csv")) return sheetRows(parseCsv(await file.text()), sheet);
   if (name.endsWith(".xls")) throw new Error("This is an old .xls file. Open it in Excel and save it as .xlsx (Excel Workbook), then import that.");
   if (!name.endsWith(".xlsx")) throw new Error("Choose an Excel file (.xlsx) or a .csv file.");
   const { readSheet } = await import("read-excel-file/browser");
   const rows = (await readSheet(file, { worker: false } as never)) as Cell[][];
-  return sheetRows(rows);
+  return sheetRows(rows, sheet);
 }
