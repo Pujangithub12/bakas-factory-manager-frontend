@@ -53,9 +53,13 @@ export function barsOf(all: [string, number][]) {
 /** The colour of the bar at this place in the size order. */
 export const barColor = (name: string, index: number) => (name === NONE || name.startsWith("Others (") || index >= TOP ? GREY : PALETTE[index % PALETTE.length]);
 
-/** One point per day (or per Nepali month when `monthly`), with the days that had nothing as zero. `label` is the Nepali label for the axis. */
-export function curveOf(rows: ChartRow[], from: string, to: string, monthly: boolean) {
-  const out: { day: string; label: string; value: number }[] = [];
+/** One point per day (or per Nepali month when `monthly`). `label` is the Nepali label for the axis.
+ *  A day that had nothing is zero, or with `gaps` null: the screen's lines then run only from one real point to the next. */
+export function curveOf(rows: ChartRow[], from: string, to: string, monthly: boolean): { day: string; label: string; value: number }[];
+export function curveOf(rows: ChartRow[], from: string, to: string, monthly: boolean, gaps: true): { day: string; label: string; value: number | null }[];
+export function curveOf(rows: ChartRow[], from: string, to: string, monthly: boolean, gaps = false) {
+  const out: { day: string; label: string; value: number | null }[] = [];
+  const val = (x: number | undefined) => (x == null ? (gaps ? null : 0) : round1(x));
   const v = (r: ChartRow) => r.tons ?? 0;
   if (monthly) {
     const sum = new Map<string, number>();
@@ -63,7 +67,7 @@ export function curveOf(rows: ChartRow[], from: string, to: string, monthly: boo
     for (const r of rows) if (r.day) sum.set(monthOf(r.day), (sum.get(monthOf(r.day)) ?? 0) + v(r));
     for (let m = periodDays(from, "np")[0]; m <= to && out.length < 240; m = addDays(periodDays(m, "np").slice(-1)[0], 1)) {
       const b = toBS(m);
-      out.push({ day: m, label: `${BS_MONTHS_NP[b.m]} ${npNum(b.y % 1000).padStart(3, "०")}`, value: round1(sum.get(`${b.y}-${b.m}`) ?? 0) });
+      out.push({ day: m, label: `${BS_MONTHS_NP[b.m]} ${npNum(b.y % 1000).padStart(3, "०")}`, value: val(sum.get(`${b.y}-${b.m}`)) });
     }
     return out;
   }
@@ -73,7 +77,7 @@ export function curveOf(rows: ChartRow[], from: string, to: string, monthly: boo
     const b = toBS(d);
     // The month's name on its first day (and the first point), the day number otherwise.
     const label = b.d === 1 || d === from ? `${npNum(b.d)} ${BS_MONTHS_NP[b.m]}` : npNum(b.d);
-    out.push({ day: d, label, value: round1(sum.get(d) ?? 0) });
+    out.push({ day: d, label, value: val(sum.get(d)) });
   }
   return out;
 }

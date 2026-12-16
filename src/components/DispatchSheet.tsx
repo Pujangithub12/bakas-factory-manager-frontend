@@ -26,7 +26,7 @@ const COLS = [
   { key: "day", label: "Date", width: "w-36" },
 ] as const;
 type Col = (typeof COLS)[number]["key"];
-const GROUPINGS = [{ key: "party", label: "Party" }, { key: "vehicle", label: "Vehicle" }, { key: "checked", label: "Checked by" }];
+const GROUPINGS = [{ key: "party", label: "Party" }, { key: "vehicle", label: "Vehicle" }];
 type Line = { key: string; ticket?: Row; entry?: Row; vals: Record<Col, string>; sort: string; away?: boolean };
 
 const day10 = (v: unknown) => (v ? String(v).slice(0, 10) : "");

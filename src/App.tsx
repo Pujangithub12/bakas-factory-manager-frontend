@@ -10,13 +10,11 @@ import { ROLE_LIST } from "./lib/roles";
 import type { Data } from "./shared/types";
 import Login from "./pages/Login";
 import Dashboard from "./pages/Dashboard";
-import Machines from "./pages/Machines";
 import MachineDetails from "./pages/MachineDetails";
-import LogSheets from "./pages/LogSheets";
 import Weighbridge from "./pages/Weighbridge";
 import Yards from "./pages/Yards";
 import Gate from "./pages/Gate";
-import Crew from "./pages/Crew";
+import Management from "./pages/Management";
 import Attendance from "./pages/Attendance";
 import Locations from "./pages/Locations";
 import Jobs from "./pages/Jobs";
@@ -36,10 +34,9 @@ const MGMT = ["Owner", "Manager", "Supervisor"];
 type Page = { path: string; label: string; roles: readonly string[]; el: ReactElement; need?: (D: Data, id: string, roles: string[]) => boolean; group?: string; via?: string };
 const PAGES: Page[] = [
   { path: "/dashboard", label: "Dashboard", roles: ["Owner", "Manager", "Accountant"], el: <Dashboard /> },
-  { path: "/crew", label: "Shift & crew", roles: MGMT, el: <Crew />, group: "Management" },
-  { path: "/machines", label: "Machines", roles: ["Operator", ...MGMT], el: <Machines />, group: "Management" },
-  { path: "/log-sheets", label: "Log sheets", roles: ["Operator", ...MGMT], el: <LogSheets />, group: "Management" },
-  { path: "/machine-details", label: "Machine details", roles: ["Owner", "Manager", "Supervisor", "Fitter", "Operator"], el: <MachineDetails />, via: "/machines" },
+  // Log sheets, Machines and Shift & crew, one tab each.
+  { path: "/management", label: "Management", roles: ["Operator", ...MGMT], el: <Management /> },
+  { path: "/machine-details", label: "Machine details", roles: ["Owner", "Manager", "Supervisor", "Fitter", "Operator"], el: <MachineDetails />, via: "/management" },
   { path: "/weighbridge", label: "Weighbridge", roles: ["Weighbridge", "Owner", "Manager"], el: <Weighbridge />, group: "Weighbridge" },
   { path: "/yards", label: "Yards & batches", roles: MGMT, el: <Yards />, group: "Weighbridge" },
   { path: "/gate", label: "Security", roles: ["Security", ...MGMT], el: <Gate /> },
@@ -156,6 +153,8 @@ export default function App() {
           ) : (
             <Routes>
               {allowed.map((p) => <Route key={p.path} path={p.path} element={p.el} />)}
+              {/* The old addresses of the three pages now inside Management open its tab. */}
+              {["log-sheets", "machines", "crew"].map((t) => <Route key={t} path={`/${t}`} element={<Navigate to={`/management?tab=${t}`} replace />} />)}
               <Route path="*" element={<Navigate to={allowed[0].path} replace />} />
             </Routes>
           )}

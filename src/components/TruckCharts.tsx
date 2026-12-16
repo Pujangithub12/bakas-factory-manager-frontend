@@ -4,7 +4,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Bar, BarChart, CartesianGrid, Cell, Line, LineChart, Pie, PieChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { fmtDay, monthLabel } from "../lib/nepali";
-import { GREY, NONE, TOP, barColor, barsOf, curveOf, round1, spanOf, sumsBy, weighed, type ChartRow, type Grouping } from "../lib/chartData";
+import { GREY, NONE, PALETTE, TOP, curveOf, round1, spanOf, sumsBy, weighed, type ChartRow, type Grouping } from "../lib/chartData";
 
 const GRID = "#e2e8f0";
 const AXIS = { fontSize: 12, fill: "#64748b" };
@@ -14,7 +14,8 @@ const TOTAL_INK = "#334155";
 
 export type { ChartRow, Grouping };
 const fmt = (n: number) => `${n.toLocaleString("en-IN", { maximumFractionDigits: 1 })} t`;
-const isOthers = (n: string) => n.startsWith("Others (");
+/** Past the first eight, groups get lighter shades of the same colours (and dashed lines), so every name keeps its own entry. */
+const TINTS = ["#81c784", "#93c5fd", "#fdba74", "#c4b5fd", "#67e8f9", "#fda4af", "#fde047", "#f9a8d4"];
 const short = (v: string, n = 24) => (v.length > n ? `${v.slice(0, n - 1).trimEnd()}…` : v);
 
 function Panel({ title, children, className = "" }: { title: string; children: React.ReactNode; className?: string }) {
@@ -62,7 +63,7 @@ function Key({ label, color, dashed }: { label: string; color: string; dashed?: 
 
 /** A dropdown of tick boxes: which groups get a line. */
 function LinePicker({ label, items, on, onChange }: {
-  label: string; items: { key: string; label: string; color: string }[]; on: string[]; onChange: (keys: string[]) => void;
+  label: string; items: { key: string; label: string; color: string; tons?: number }[]; on: string[]; onChange: (keys: string[]) => void;
 }) {
   const [open, setOpen] = useState(false);
   const box = useRef<HTMLDivElement>(null);
@@ -85,7 +86,7 @@ function LinePicker({ label, items, on, onChange }: {
         <span aria-hidden className="text-slate-500">▾</span>
       </button>
       {open ? (
-        <div className="absolute left-0 z-20 mt-1 w-72 rounded-xl border border-slate-200 bg-white p-2 shadow-lg">
+        <div className="absolute left-0 z-20 mt-1 w-80 rounded-xl border border-slate-200 bg-white p-2 shadow-lg">
           <div className="mb-1 flex gap-3 border-b border-slate-100 px-2 pb-2 text-xs font-semibold">
             <button type="button" className="text-brand-700 hover:underline" onClick={() => onChange([...on.filter((k) => k === TOTAL), ...groups.map((g) => g.key)])}>Select all</button>
             <button type="button" className="text-slate-500 hover:underline" onClick={() => onChange(on.filter((k) => k === TOTAL))}>Clear</button>
@@ -97,6 +98,7 @@ function LinePicker({ label, items, on, onChange }: {
                   <input type="checkbox" className="h-4 w-4 accent-brand-700" checked={on.includes(i.key)} onChange={(e) => flip(i.key, e.target.checked)} />
                   <span className="inline-block h-2.5 w-2.5 shrink-0 rounded-full" style={{ background: i.color }} />
                   <span className="min-w-0 flex-1 truncate" title={i.label}>{i.label}</span>
+                  {i.tons != null ? <span className="tabular-nums text-xs text-slate-500">{fmt(i.tons)}</span> : null}
                 </label>
               </li>
             ))}
@@ -121,7 +123,7 @@ export default function TruckCharts({ rows: allRows, from: fromAsked, to: toAske
   const unweighed = allRows.length - rows.length;
   const [groupKey, setGroupKey] = useState(groupings[0].key);
   const group = groupings.find((g) => g.key === groupKey) ?? groupings[0];
-  // The lines the user switched on (bar names, or TOTAL). null: not chosen yet, so every group gets a line.
+  // The groups the user switched on (names, or TOTAL). null: not chosen yet, so the biggest eight are shown.
   const [chosen, setChosen] = useState<string[] | null>(null);
   // Full screen: the browser's own, for the charts box only. Esc (or the button) leaves it.
   const wrap = useRef<HTMLDivElement>(null);
@@ -139,26 +141,27 @@ export default function TruckCharts({ rows: allRows, from: fromAsked, to: toAske
   const { from, to, monthly } = useMemo(() => spanOf(allRows, fromAsked, toAsked, fit), [allRows, fromAsked, toAsked, fit]);
 
   const all = useMemo(() => sumsBy(rows, group.key), [rows, group.key]);
-  const bars = useMemo(() => barsOf(all), [all]);
+  // Every group by its own name, biggest first: nothing is folded into "Others".
+  const bars = useMemo(() => all.map(([name, value]) => ({ name, value: round1(value) })), [all]);
   const grand = all.reduce((n, [, v]) => n + v, 0);
 
   // A group's colour follows its place in the size order, so its line, bar and slice match.
-  const colorOf = (name: string) => (isOthers(name) ? GREY : barColor(name, all.findIndex(([n]) => n === name)));
-  // Which bar a row belongs to: its own group if it is one of the biggest, otherwise "Others".
-  const topNames = useMemo(() => new Set(bars.map((b) => b.name).filter((n) => !isOthers(n))), [bars]);
-  const barOf = (r: ChartRow) => { const n = r.by[group.key]?.trim() || NONE; return topNames.has(n) ? n : bars[bars.length - 1].name; };
+  const rank = (name: string) => all.findIndex(([n]) => n === name);
+  const colorOf = (name: string) => { const i = rank(name); return name === NONE || i < 0 ? GREY : i < TOP ? PALETTE[i % PALETTE.length] : TINTS[(i - TOP) % TINTS.length]; };
+  const dashedOf = (name: string) => name === NONE || rank(name) >= TOP;
+  const barOf = (r: ChartRow) => r.by[group.key]?.trim() || NONE;
 
-  // Picks that no longer exist (other period, other grouping) are dropped; if none of them is left, every group is drawn again.
+  // Picks that no longer exist (other period, other grouping) are dropped; if none of them is left, the default comes back.
   // Clearing them all on purpose draws nothing.
   const names = bars.map((b) => b.name);
   const kept = (chosen ?? []).filter((n) => n === TOTAL || names.includes(n));
-  const lines = chosen == null || (chosen.length > 0 && kept.length === 0) ? names : kept;
+  const lines = chosen == null || (chosen.length > 0 && kept.length === 0) ? names.slice(0, TOP) : kept;
 
   // One point per day (or month), with one value per line: s0, s1 ... in the order of `lines`.
   const points = useMemo(() => {
-    const curves = lines.map((n) => curveOf(n === TOTAL ? rows : rows.filter((r) => barOf(r) === n), from, to, monthly));
+    const curves = lines.map((n) => curveOf(n === TOTAL ? rows : rows.filter((r) => barOf(r) === n), from, to, monthly, true));
     return (curves[0] ?? []).map((p, i) => {
-      const o: Record<string, string | number> = { day: p.day, label: p.label };
+      const o: Record<string, string | number | null> = { day: p.day, label: p.label };
       curves.forEach((c, k) => { o[`s${k}`] = c[i].value; });
       return o;
     });
@@ -181,7 +184,7 @@ export default function TruckCharts({ rows: allRows, from: fromAsked, to: toAske
       <div className="flex flex-wrap items-center gap-4 rounded-xl border border-slate-200 bg-white px-4 py-3">
         {groupings.length > 1 ? <Choice label="Group by" value={group.key} options={groupings} onChange={(k) => { setGroupKey(k); setChosen(null); }} /> : null}
         <LinePicker label={group.label} on={lines} onChange={setChosen}
-          items={[{ key: TOTAL, label: "Total (everything together)", color: TOTAL_INK }, ...names.map((n) => ({ key: n, label: n, color: colorOf(n) }))]} />
+          items={[{ key: TOTAL, label: "Total (everything together)", color: TOTAL_INK, tons: round1(grand) }, ...bars.map((b) => ({ key: b.name, label: b.name, color: colorOf(b.name), tons: b.value }))]} />
         <button type="button" onClick={flipFull} className="order-last ml-auto flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm font-semibold text-slate-700 hover:bg-slate-50">
           <span aria-hidden>{full ? "⤡" : "⤢"}</span>{full ? "Exit full screen" : "Full screen"}
         </button>
@@ -190,7 +193,7 @@ export default function TruckCharts({ rows: allRows, from: fromAsked, to: toAske
 
       <Panel title={`${what}: net weight per ${monthly ? "month" : "day"} (tons), by ${group.label.toLowerCase()}`}>
         <div className="mb-3 flex flex-wrap items-center gap-x-4 gap-y-1">
-          {lines.map((n) => <Key key={n} label={lineName(n)} color={lineColor(n)} dashed={isOthers(n) || n === NONE} />)}
+          {lines.map((n) => <Key key={n} label={lineName(n)} color={lineColor(n)} dashed={n !== TOTAL && dashedOf(n)} />)}
         </div>
         {!oneDay && !lines.length ? (
           <div className="flex h-64 items-center justify-center text-sm text-slate-500">No lines chosen. Tick some in the {group.label.toLowerCase()} list above.</div>
@@ -214,9 +217,9 @@ export default function TruckCharts({ rows: allRows, from: fromAsked, to: toAske
               {lines.map((n, k) => {
                 const c = lineColor(n);
                 return (
-                  <Line key={n} type="monotone" dataKey={`s${k}`} name={`s${k}`} stroke={c} strokeWidth={2} isAnimationActive={false}
-                    strokeDasharray={isOthers(n) || n === NONE ? "5 4" : undefined}
-                    dot={points.length <= 31 ? { r: 3, fill: c, stroke: "#fff", strokeWidth: 2 } : false} activeDot={{ r: 5, fill: c, stroke: "#fff", strokeWidth: 2 }} />
+                  <Line key={n} type="monotone" dataKey={`s${k}`} name={`s${k}`} stroke={c} strokeWidth={2} isAnimationActive={false} connectNulls
+                    strokeDasharray={n !== TOTAL && dashedOf(n) ? "5 4" : undefined}
+                    dot={points.filter((p) => p[`s${k}`] != null).length <= 40 ? { r: 3, fill: c, stroke: "#fff", strokeWidth: 2 } : false} activeDot={{ r: 5, fill: c, stroke: "#fff", strokeWidth: 2 }} />
                 );
               })}
             </LineChart>
@@ -269,7 +272,7 @@ export default function TruckCharts({ rows: allRows, from: fromAsked, to: toAske
               {picked.length < bars.length ? <p className="text-xs text-slate-500">Shares are of the {picked.length} chosen, {fmt(round1(shownTotal))} in all.</p> : null}
             </div>
           ) : nonePicked}
-          {all.length > TOP ? <p className="mt-2 text-xs text-slate-500">The {TOP} biggest are listed on their own; the rest are in "Others".</p> : null}
+          {picked.length < bars.length ? <p className="mt-2 text-xs text-slate-500">{bars.length - picked.length} more not shown: tick them in the {group.label.toLowerCase()} list above.</p> : null}
         </Panel>
       </div>
     </div>

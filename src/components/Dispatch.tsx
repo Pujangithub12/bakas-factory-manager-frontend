@@ -18,7 +18,7 @@ import { DAY, dayKey, fmtTime, type Row } from "../shared/time";
 const kg = (n: number) => Math.round(n).toLocaleString("en-IN");
 const NO_MAT = "(no material)";
 const WHAT = "Raw material received";
-const GROUPINGS = [{ key: "party", label: "Party" }, { key: "material", label: "Material" }, { key: "area", label: "Collected area" }, { key: "vehicle", label: "Vehicle" }, { key: "checked", label: "Checked by" }];
+const GROUPINGS = [{ key: "party", label: "Party" }, { key: "material", label: "Material" }, { key: "area", label: "Collected area" }, { key: "vehicle", label: "Vehicle" }];
 const day10 = (v: unknown) => (v ? String(v).slice(0, 10) : "");
 
 /** One row of the tab: a weighbridge truck (`t`) or an imported row (`e`). `net` is null when an imported row has no weight. */
