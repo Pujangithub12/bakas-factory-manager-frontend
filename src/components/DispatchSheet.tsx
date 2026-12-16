@@ -22,6 +22,8 @@ const COLS = [
   { key: "vehicle_no", label: "Vehicle No.", width: "w-40" },
   { key: "net_kg", label: "Net Wt. (kg)", width: "w-32" },
   { key: "party", label: "Party Ref. (Customer)", width: "" },
+  { key: "sub_party", label: "Sub Party", width: "w-44" },
+  { key: "location", label: "Location", width: "w-40" },
   { key: "checked_name", label: "Checked By", width: "w-44" },
   { key: "day", label: "Date", width: "w-36" },
 ] as const;
@@ -62,7 +64,7 @@ export default function DispatchSheet({ kind }: { kind: "pellet" | "briquette" }
     if (!f) return;
     setError(""); setNotice("");
     try {
-      const rows = await readSheetFile(f);
+      const rows = await readSheetFile(f, "dispatch");
       if (!rows.length) throw new Error("No trucks found in this sheet.");
       setImporting({ name: f.name, rows });
     } catch (e) {
@@ -107,6 +109,8 @@ export default function DispatchSheet({ kind }: { kind: "pellet" | "briquette" }
         vehicle_no: e?.vehicle_no ?? t.vehicle_no ?? "",
         net_kg: kgText(ticketNet(t)),
         party: e?.party ?? D.buyer.find((b) => b.id === t.buyer_id)?.name ?? "",
+        sub_party: e?.sub_party ?? "",
+        location: e?.location ?? "",
         checked_name: e?.checked_name ?? personName(D, t.entered_by),
         day: day10(e?.day) || dayKey(t.first_at),
       };
@@ -116,7 +120,7 @@ export default function DispatchSheet({ kind }: { kind: "pellet" | "briquette" }
     for (const e of entries) {
       if (e.ticket_id) continue;
       const d = day10(e.day);
-      const vals = { wbsn: e.wbsn ?? "", vehicle_no: e.vehicle_no ?? "", net_kg: kgText(e.net_kg), party: e.party ?? "", checked_name: e.checked_name ?? "", day: d };
+      const vals = { wbsn: e.wbsn ?? "", vehicle_no: e.vehicle_no ?? "", net_kg: kgText(e.net_kg), party: e.party ?? "", sub_party: e.sub_party ?? "", location: e.location ?? "", checked_name: e.checked_name ?? "", day: d };
       place({ key: `e:${e.id}`, entry: e, vals, sort: `${d || "9999"} ${e.added_at ?? e.entered_at}` }, !d || (d >= from && d <= until));
     }
     return out.sort((a, b) => a.sort.localeCompare(b.sort));
@@ -181,8 +185,8 @@ export default function DispatchSheet({ kind }: { kind: "pellet" | "briquette" }
   const stamp = () => { lastStamp.current = Math.max(Date.now(), lastStamp.current + 1); return new Date(lastStamp.current).toISOString(); };
   const changed = (key: string, line: Line | undefined, changes: Partial<Record<Col, string | number | null>>): Row => {
     const base: Row = latest.current.get(key) ?? line?.entry ?? (line?.ticket
-      ? { id: newId(), product: kind, ticket_id: line.ticket.id, wbsn: null, vehicle_no: null, net_kg: null, party: null, checked_name: null, day: null }
-      : { id: newId(), product: kind, ticket_id: null, wbsn: null, vehicle_no: null, net_kg: null, party: null, checked_name: null, day: newRowDay });
+      ? { id: newId(), product: kind, ticket_id: line.ticket.id, wbsn: null, vehicle_no: null, net_kg: null, party: null, sub_party: null, location: null, checked_name: null, day: null }
+      : { id: newId(), product: kind, ticket_id: null, wbsn: null, vehicle_no: null, net_kg: null, party: null, sub_party: null, location: null, checked_name: null, day: newRowDay });
     // added_at is set once, when the row first goes on the sheet; entered_at changes with every edit.
     const row: Row = { ...base, ...changes, entered_by: me, entered_at: nowIso(), added_at: base.added_at ?? base.entered_at ?? stamp() };
     latest.current.set(key, row);
@@ -234,7 +238,7 @@ export default function DispatchSheet({ kind }: { kind: "pellet" | "briquette" }
     const grid = text.split("\n").map((l) => l.split("\t"));
     // A block copied with its heading row goes in by column name, whichever cell it is pasted into; columns the sheet does not have
     // (Month, S.N.) are left out.
-    const head = headerFields(grid[0]);
+    const head = headerFields(grid[0], "dispatch");
     if (head) grid.shift();
     if (!grid.length) return;
     const out: { key: string; row: Row }[] = [];
@@ -275,7 +279,7 @@ export default function DispatchSheet({ kind }: { kind: "pellet" | "briquette" }
   };
 
   const addRow = () => {
-    const row: Row = { id: newId(), product: kind, ticket_id: null, wbsn: null, vehicle_no: null, net_kg: null, party: null, checked_name: null, day: newRowDay, entered_by: me, entered_at: nowIso(), added_at: stamp() };
+    const row: Row = { id: newId(), product: kind, ticket_id: null, wbsn: null, vehicle_no: null, net_kg: null, party: null, sub_party: null, location: null, checked_name: null, day: newRowDay, entered_by: me, entered_at: nowIso(), added_at: stamp() };
     focusNext.current = `e:${row.id}`;
     keep(`e:${row.id}`, `${shown[shown.length - 1]?.sort ?? ""}~${row.entered_at}`);
     latest.current.set(`e:${row.id}`, row);
@@ -342,9 +346,9 @@ export default function DispatchSheet({ kind }: { kind: "pellet" | "briquette" }
   const download = () =>
     downloadXlsx(`${kind}-dispatch-${dayKey()}.xlsx`, [
       { header: "S.N.", width: 6 }, { header: "WSN", width: 12 }, { header: "Vehicle No.", width: 16 }, { header: "Net Wt. (kg)", width: 13 },
-      { header: "Party Ref. (Customer)", width: 28 }, { header: "Checked By", width: 18 }, { header: "Date", width: 12 }, { header: "Miti (BS)", width: 12 },
+      { header: "Party Ref. (Customer)", width: 28 }, { header: "Sub Party", width: 22 }, { header: "Location", width: 18 }, { header: "Checked By", width: 18 }, { header: "Date", width: 12 }, { header: "Miti (BS)", width: 12 },
     ], [
-      ...shown.map((l, i) => [i + 1, l.vals.wbsn, l.vals.vehicle_no, l.vals.net_kg === "" ? null : Number(l.vals.net_kg), l.vals.party, l.vals.checked_name, { day: l.vals.day }, showDay(l.vals.day)]),
+      ...shown.map((l, i) => [i + 1, l.vals.wbsn, l.vals.vehicle_no, l.vals.net_kg === "" ? null : Number(l.vals.net_kg), l.vals.party, l.vals.sub_party, l.vals.location, l.vals.checked_name, { day: l.vals.day }, showDay(l.vals.day)]),
       ...(totalKg ? [[null, null, "Total", totalKg]] : []),
     ], excelCharts(chartRows, from, to, period.kind === "all", what, GROUPINGS)).catch((e) => setError(e instanceof Error ? e.message : "Could not make the Excel file"));
 
@@ -511,16 +515,16 @@ function ImportPreview({ kind, product, file, rows, onClose, onDone }: {
         const e = byTicket.get(t.id);
         // Blank cells in the sheet keep what is on the sheet now.
         const now = {
-          wbsn: e?.wbsn ?? String(t.wbsn), vehicle_no: e?.vehicle_no ?? t.vehicle_no ?? "", net_kg: kgText(ticketNet(t)), party: e?.party ?? D.buyer.find((b) => b.id === t.buyer_id)?.name ?? "",
+          wbsn: e?.wbsn ?? String(t.wbsn), vehicle_no: e?.vehicle_no ?? t.vehicle_no ?? "", net_kg: kgText(ticketNet(t)), party: e?.party ?? D.buyer.find((b) => b.id === t.buyer_id)?.name ?? "", sub_party: e?.sub_party ?? "", location: e?.location ?? "",
           checked_name: e?.checked_name ?? personName(D, t.entered_by), day: day10(e?.day) || dayKey(t.first_at),
         };
-        const show = { wbsn: r.wbsn, vehicle_no: r.vehicle_no || now.vehicle_no, net_kg: now.net_kg, party: r.party || now.party, checked_name: r.checked_name || now.checked_name, day: r.day || now.day };
+        const show = { wbsn: r.wbsn, vehicle_no: r.vehicle_no || now.vehicle_no, net_kg: now.net_kg, party: r.party || now.party, sub_party: r.sub_party || now.sub_party, location: r.location || now.location, checked_name: r.checked_name || now.checked_name, day: r.day || now.day };
         if (seenTickets.has(t.id)) return { ...r, action: "skip", why: "Same WSN twice in the file", show };
         seenTickets.add(t.id);
         const same = (Object.keys(show) as Col[]).every((c) => show[c] === now[c]);
         return { ...r, action: same ? "skip" : "update", why: same ? "Already on the sheet" : "Weighbridge truck: updates its row", ticket: t, entry: e, show };
       }
-      const show = { wbsn: r.wbsn, vehicle_no: r.vehicle_no, net_kg: r.net_kg, party: r.party, checked_name: r.checked_name, day: r.day };
+      const show = { wbsn: r.wbsn, vehicle_no: r.vehicle_no, net_kg: r.net_kg, party: r.party, sub_party: r.sub_party, location: r.location, checked_name: r.checked_name, day: r.day };
       const key = k(r.wbsn, r.vehicle_no, r.day);
       if (have.has(key)) return { ...r, action: "skip", why: "Already on the sheet", show };
       if (seenRows.has(key)) return { ...r, action: "skip", why: "Same row twice in the file", show };
@@ -538,11 +542,11 @@ function ImportPreview({ kind, product, file, rows, onClose, onDone }: {
     const saved: Row[] = [];
     for (const p of plan) {
       if (p.action === "new") {
-        saved.push({ id: newId(), product: kind, ticket_id: null, wbsn: p.wbsn || null, vehicle_no: p.vehicle_no || null, net_kg: p.net_kg ? Number(p.net_kg) : null, party: p.party || null, checked_name: p.checked_name || null, day: p.day || null, entered_by: me, entered_at: at, added_at: new Date(Date.parse(at) + saved.length).toISOString() });
+        saved.push({ id: newId(), product: kind, ticket_id: null, wbsn: p.wbsn || null, vehicle_no: p.vehicle_no || null, net_kg: p.net_kg ? Number(p.net_kg) : null, party: p.party || null, sub_party: p.sub_party || null, location: p.location || null, checked_name: p.checked_name || null, day: p.day || null, entered_by: me, entered_at: at, added_at: new Date(Date.parse(at) + saved.length).toISOString() });
       } else if (p.action === "update") {
-        const base: Row = p.entry ?? { id: newId(), product: kind, ticket_id: p.ticket!.id, wbsn: null, vehicle_no: null, net_kg: null, party: null, checked_name: null, day: null };
+        const base: Row = p.entry ?? { id: newId(), product: kind, ticket_id: p.ticket!.id, wbsn: null, vehicle_no: null, net_kg: null, party: null, sub_party: null, location: null, checked_name: null, day: null };
         const set = (v: string, old: unknown) => (v ? v : (old as string | null) ?? null);
-        saved.push({ ...base, vehicle_no: set(p.vehicle_no, base.vehicle_no), party: set(p.party, base.party), checked_name: set(p.checked_name, base.checked_name), day: set(p.day, base.day), entered_by: me, entered_at: at });
+        saved.push({ ...base, vehicle_no: set(p.vehicle_no, base.vehicle_no), party: set(p.party, base.party), sub_party: set(p.sub_party, base.sub_party), location: set(p.location, base.location), checked_name: set(p.checked_name, base.checked_name), day: set(p.day, base.day), entered_by: me, entered_at: at });
       }
     }
     try {
@@ -588,6 +592,8 @@ function ImportPreview({ kind, product, file, rows, onClose, onDone }: {
                 <td className={`${td} font-semibold`}>{p.show.vehicle_no}</td>
                 <td className={`${td} text-right tabular-nums`}>{p.show.net_kg ? Number(p.show.net_kg).toLocaleString("en-IN") : ""}</td>
                 <td className={td}>{p.show.party}</td>
+                <td className={td}>{p.show.sub_party}</td>
+                <td className={td}>{p.show.location}</td>
                 <td className={td}>{p.show.checked_name}</td>
                 <td className={`${td} tabular-nums ${p.badDate ? "text-red-700" : ""}`}>{p.show.day ? showDay(p.show.day) : p.badDate ? "not understood" : ""}</td>
                 <td className={`${td} whitespace-nowrap text-xs no-underline`} style={{ textDecoration: "none" }}>{p.why}</td>

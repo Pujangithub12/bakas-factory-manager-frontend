@@ -4,3 +4,4 @@ dist
 # local env files
 .env
 .env.example
+.DS_Store
