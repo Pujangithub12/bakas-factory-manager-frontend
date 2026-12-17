@@ -65,7 +65,7 @@ export function AccessModal({ onClose, onSaved }: { onClose: () => void; onSaved
   const [list, setList] = useState<PeopleList>(() => ({ ...peopleList(D) }));
   // Those who can open the Security page.
   const people = D.person
-    .filter((p) => p.active && !rolesOf(D, p.id).includes("Owner") && rolesOf(D, p.id).some((r) => r === "Security" || r === "Engineer" || r === "Manager"))
+    .filter((p) => p.active && !rolesOf(D, p.id).includes("Owner") && rolesOf(D, p.id).some((r) => r === "Security" || r === "Engineer" || r === "Supervisor" || r === "Manager"))
     .sort((a, b) => a.full_name.localeCompare(b.full_name))
     .filter((p) => p.full_name.toLowerCase().includes(q.trim().toLowerCase()));
 

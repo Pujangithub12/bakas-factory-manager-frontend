@@ -7,7 +7,7 @@ import { Badge, Button, Card, Check, ErrorText, Field, Modal, PageHeader, Select
 import { onSiteMap, rolesOf } from "../shared/rules";
 import { fmtTime, nextShiftWindow, shiftWindow, type Row, type ShiftWindow } from "../shared/time";
 
-const IN_CHARGE_ROLES = ["Engineer", "Manager", "Operator", "Fitter"];
+const IN_CHARGE_ROLES = ["Engineer", "Supervisor", "Manager", "Operator", "Fitter"];
 
 export default function Crew() {
   const { D, reload } = useData();

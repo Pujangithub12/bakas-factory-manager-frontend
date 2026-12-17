@@ -7,7 +7,7 @@ import { ROLE_BLURB, ROLE_LIST, SIGN_IN_ROLES, canManage, grantableRoles, rank }
 import { rolesOf } from "../shared/rules";
 import type { Row } from "../shared/time";
 
-const roleTone = (r: string) => (r === "Owner" ? "bad" : r === "Manager" ? "warn" : r === "Engineer" ? "info" : "mute") as "bad" | "warn" | "info" | "mute";
+const roleTone = (r: string) => (r === "Owner" ? "bad" : r === "Manager" ? "warn" : r === "Engineer" || r === "Supervisor" ? "info" : "mute") as "bad" | "warn" | "info" | "mute";
 
 /** Users and roles. The Owner gives admin (Manager) access; the Owner and admins add and remove users and give roles. */
 export default function Users() {
@@ -173,7 +173,7 @@ function UserEditor({ person, onClose, onSaved }: { person: Row | null; onClose:
                 <Check label={r === "Manager" ? "Manager (admin access)" : r === "Owner" ? "Owner (super admin)" : r} value={roles.includes(r)} onChange={(v) => allowed && toggle(r, v)} />
                 <div className="ml-6 text-xs text-slate-500">
                   {ROLE_BLURB[r]}
-                  {!allowed && r === "Owner" ? " · cannot be changed" : !allowed && r === "Manager" && !myRoles.includes("Owner") ? " · only the Owner can change this" : !allowed && r === "Engineer" && !grantable.includes(r) ? " · only the Owner or an admin" : ""}
+                  {!allowed && r === "Owner" ? " · cannot be changed" : !allowed && r === "Manager" && !myRoles.includes("Owner") ? " · only the Owner can change this" : !allowed && (r === "Engineer" || r === "Supervisor") && !grantable.includes(r) ? " · only the Owner or an admin" : ""}
                 </div>
               </div>
             );

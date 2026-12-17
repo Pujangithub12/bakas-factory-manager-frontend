@@ -15,7 +15,7 @@ const APP: Record<string, { label: string; who: string[]; hint: string; tabs: [s
     tabs: [["home", "Your vehicle"], ["hist", "History"], ["me", "Your details"]] },
   security: { label: "Security", who: ["Security guard"], hint: "Gate register, new workers",
     tabs: [["home", "Gate register"], ["today", "Today at the gate"], ["vis", "Visitors"], ["me", "Your details"]] },
-  engineer: { label: "Engineer", who: ["Engineer"], hint: "Cross-check crew, in-charge, floor",
+  engineer: { label: "Engineer", who: ["Engineer", "Supervisor"], hint: "Cross-check crew, in-charge, floor",
     tabs: [["home", "Crew this shift"], ["floor", "On the floor"], ["me", "Your details"]] },
   fitter: { label: "Fitter", who: ["Fitter", "Electrician"], hint: "Maintenance jobs and the plan",
     tabs: [["home", "Maintenance jobs"], ["plan", "Maintenance plan"], ["done", "Fixed this week"], ["me", "Your details"]] },
