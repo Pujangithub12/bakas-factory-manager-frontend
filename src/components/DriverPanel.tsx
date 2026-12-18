@@ -225,6 +225,10 @@ function StartModal({ v, me, mgmt, last, onClose, save }: { v: Row; me: string; 
     .sort((a, b) => Number(ticked(b.id)) - Number(ticked(a.id)) || a.full_name.localeCompare(b.full_name));
   const [driver, setDriver] = useState<string>(() => (!mgmt || session!.roles.includes("Driver") ? me : drivers.find((p) => ticked(p.id))?.id ?? ""));
 
+  // The meter only goes up: warn as soon as the typed number is below the last reading.
+  const typed = dec(meter);
+  const tooLow = last != null && typed != null && typed < last;
+
   const go = () =>
     run(async () => {
       const m = dec(meter);
@@ -239,7 +243,10 @@ function StartModal({ v, me, mgmt, last, onClose, save }: { v: Row; me: string; 
     <Modal title={`Start work · ${v.name}`} onClose={onClose}>
       <div className="space-y-3">
         {mgmt ? <Select label="Driver" value={driver} onChange={setDriver} options={drivers.map((p) => ({ value: p.id, label: p.full_name }))} placeholder="Choose the driver" /> : null}
-        <Field label="Hour/kilo meter now" value={meter} onChange={setMeter} hint={last != null ? `Last reading ${f1(last)} h` : undefined} />
+        <div>
+          <Field label="Hour/kilo meter now" value={meter} onChange={setMeter} hint={last != null ? `${f1(last)} or more (last reading ${f1(last)})` : undefined} />
+          {tooLow ? <p className="mt-1 text-sm font-medium text-red-600">Too low: the meter only goes up. Enter {f1(last!)} or more.</p> : null}
+        </div>
         <TextArea label="Description" value={description} onChange={setDescription} />
         <ErrorText text={error} />
       </div>
