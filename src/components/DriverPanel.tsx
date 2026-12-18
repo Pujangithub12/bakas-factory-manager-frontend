@@ -9,7 +9,7 @@ import { DAY, cls } from "../lib/util";
 import { Button, ErrorText, Field, Modal, Select, TextArea, useRun } from "./ui";
 import { VehicleEditor } from "../pages/Setup";
 import { num, onSiteMap, personName, rolesOf } from "../shared/rules";
-import { HOUR, dayKey, fmtDuration, fmtTime, nowIso, productionDayStart, shiftWindow, type Row } from "../shared/time";
+import { dayKey, fmtDuration, fmtTime, nowIso, productionDayStart, shiftWindow, type Row } from "../shared/time";
 import { lastMeter, openSession, vehStats } from "../shared/vehicles";
 
 const ms = (v: unknown) => new Date(v as string).getTime();
@@ -265,8 +265,6 @@ function StopModal({ v, os, onClose, save }: { v: Row; os: Row; onClose: () => v
     run(async () => {
       if (m == null) throw new Error("Enter the hour meter reading.");
       if (m < start) throw new Error(`The meter cannot be below the start reading (${f1(start)}).`);
-      const since = Date.now() - ms(os.started_at);
-      if (m - start > since / HOUR + 0.5) throw new Error(`That is ${f1(m - start)} hours, but work started only ${fmtDuration(since)} ago. Check the reading.`);
       await save("vehicle_session", { ...os, stopped_at: nowIso(), meter_end: m });
     });
 

@@ -21,8 +21,10 @@ const APP: Record<string, { label: string; who: string[]; hint: string; tabs: [s
     tabs: [["home", "Maintenance jobs"], ["plan", "Maintenance plan"], ["done", "Fixed this week"], ["me", "Your details"]] },
   store: { label: "Store", who: ["Storekeeper"], hint: "Tools out and back, stock, requests",
     tabs: [["home", "Tools and stock"], ["stock", "Stock"], ["req", "Purchase requests"], ["me", "Your details"]] },
-  weighbridge: { label: "Weighbridge", who: ["Weighbridge clerk", "Accountant"], hint: "Trucks in and out, slip photos",
+  weighbridge: { label: "Weighbridge", who: ["Weighbridge clerk"], hint: "Trucks in and out, slip photos",
     tabs: [["home", "Weighbridge"], ["slips", "Printed slips"], ["me", "Your details"]] },
+  accountant: { label: "Accountant", who: ["Accountant"], hint: "Weighbridge, attendance, requests, vehicles and fuel, store",
+    tabs: [["weigh", "Weighbridge"], ["att", "Attendance"], ["req", "Purchase requests"], ["fleet", "Vehicles & fuel"], ["store", "Store"], ["me", "Your details"]] },
 };
 
 function Switch({ on, label, disabled, onClick }: { on: boolean; label: string; disabled: boolean; onClick: () => void }) {

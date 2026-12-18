@@ -84,7 +84,9 @@ export function accessList(D: Data): Record<string, AttAccess> {
   return v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, AttAccess>) : {};
 }
 /** Without an entry on the list: Owner, Manager and Engineer mark; everyone else has no access. */
-export const defaultAccess = (roles: string[]): AttAccess => (roles.some((r) => r === "Owner" || r === "Manager" || r === "Engineer") ? "edit" : "none");
+export const defaultAccess = (roles: string[]): AttAccess => (roles.some((r) => r === "Owner" || r === "Manager" || r === "Engineer" || r === "Accountant") ? "edit" : "none");
+/** The accountant changes things but never deletes, unless they are also management (the server checks the same). */
+export const mayDelete = (roles: string[]) => !roles.includes("Accountant") || isManagement(roles);
 /** What this person may do with the sheet. The Owner always marks. */
 export function attendanceAccess(D: Data, personId: string, roles: string[]): AttAccess {
   if (roles.includes("Owner")) return "edit";
