@@ -17,8 +17,8 @@ type PeriodKey = "today" | "yesterday" | "7d" | "30d" | "fy" | "custom";
 type Drill = "raw" | "sales" | "pellets" | "briquettes" | "machines" | "people" | "yards";
 // Pellets and briquettes keep their own colours; each raw material gets one of the others, the same in the bars and the pie.
 const PELLET_COLOR = "#008a17";
-const BRIQ_COLOR = "#6a4ce2";
-const MAT_COLORS = ["#257de0", "#00b894", "#f2a600", "#ee7fac", "#1e3a8a", "#ec4647", "#0e7490", "#64748b"];
+const BRIQ_COLOR = "#3f3f46";
+const MAT_COLORS = ["#257de0", "#00b894", "#f2a600", "#ee7fac", "#ec4647", "#8fae1b", "#9d174d", "#9ca3af"];
 
 /** Legend names in dark text; the square beside each carries the colour. */
 const legendText = (name: string) => <span className="text-sm text-slate-700">{name}</span>;
