@@ -16,9 +16,12 @@ import { fiscalYearStart, fmtDateTime, fmtTime, periodRange } from "../shared/ti
 type PeriodKey = "today" | "yesterday" | "7d" | "30d" | "fy" | "custom";
 type Drill = "raw" | "sales" | "pellets" | "briquettes" | "machines" | "people" | "yards";
 // Pellets and briquettes keep their own colours; each raw material gets one of the others, the same in the bars and the pie.
-const PELLET_COLOR = "#2e7d32";
-const BRIQ_COLOR = "#1d4ed8";
-const MAT_COLORS = ["#744820", "#c2410c", "#7c3aed", "#0e7490", "#be123c", "#ca8a04", "#db2777", "#475569"];
+const PELLET_COLOR = "#008a17";
+const BRIQ_COLOR = "#6a4ce2";
+const MAT_COLORS = ["#257de0", "#00b894", "#f2a600", "#ee7fac", "#1e3a8a", "#ec4647", "#0e7490", "#64748b"];
+
+/** Legend names in dark text; the square beside each carries the colour. */
+const legendText = (name: string) => <span className="text-sm text-slate-700">{name}</span>;
 
 export default function Dashboard() {
   const { D, needDays } = useData();
@@ -206,8 +209,8 @@ export default function Dashboard() {
                   <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" vertical={false} />
                   <XAxis dataKey="day" fontSize={12} />
                   <YAxis fontSize={12} />
-                  <Tooltip cursor={{ fill: "#e2e8f0", opacity: 0.5 }} labelFormatter={(day) => { const t = series.find((x) => x.day === day)?.raw; return showTotal && t ? `${day} · raw total ${t} t` : day; }} formatter={(v) => `${v} t`} />
-                  <Legend />
+                  <Tooltip itemStyle={{ color: "#334155" }} cursor={{ fill: "#e2e8f0", opacity: 0.5 }} labelFormatter={(day) => { const t = series.find((x) => x.day === day)?.raw; return showTotal && t ? `${day} · raw total ${t} t` : day; }} formatter={(v) => `${v} t`} />
+                  <Legend formatter={legendText} />
                   {byMaterial.map((m) => <Bar key={m.id} dataKey={`m_${m.id}`} name={m.name} stackId="raw" fill={m.color} maxBarSize={48} />)}
                   {showPellets && hasData("pellets") ? <Bar dataKey="pellets" name="Pellets" fill={PELLET_COLOR} maxBarSize={48} /> : null}
                   {showBriq && hasData("briquettes") ? <Bar dataKey="briquettes" name="Briquettes" fill={BRIQ_COLOR} maxBarSize={48} /> : null}
@@ -232,8 +235,8 @@ export default function Dashboard() {
                   <Pie data={byMaterial.map((x) => ({ name: x.name, value: +(x.kg / 1000).toFixed(1) }))} dataKey="value" nameKey="name" outerRadius={90} label>
                     {byMaterial.map((x) => <Cell key={x.id} fill={x.color} />)}
                   </Pie>
-                  <Tooltip />
-                  <Legend />
+                  <Tooltip itemStyle={{ color: "#334155" }} />
+                  <Legend formatter={legendText} />
                 </PieChart>
               </ResponsiveContainer>
             </div>
