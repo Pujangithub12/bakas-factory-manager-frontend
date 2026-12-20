@@ -2,15 +2,17 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useData } from "../lib/data";
 import { useAuth } from "../lib/auth";
 import { clearMark, saveMark } from "../lib/flows";
+import { grantFrom, mayTouch, peopleList } from "../lib/people";
+import { deletePerson } from "../components/PeopleAccess";
 import { api, push } from "../lib/api";
 import { cls } from "../lib/util";
 import { Badge, Button, Card, ErrorText, Field, Modal, PageHeader, useRun } from "../components/ui";
-import { ACCESS_LABEL, ATT_ACCESS_KEY, MARK_STATUSES, WEEKLY_OFF, accessList, attendanceAccess, attendanceIndex, attendancePeople, canMarkDay, dayCode, dayEntry, dayShare, defaultAccess, mainRole, personName, rolesOf, type AttAccess, type AttendanceIndex, type DayEntry, type MarkStatus } from "../shared/rules";
+import { ACCESS_LABEL, ATT_ACCESS_KEY, MARK_STATUSES, WEEKLY_OFF, accessList, attendanceAccess, attendanceIndex, attendancePeople, canMarkDay, dayCode, dayEntry, dayShare, defaultAccess, mainRole, needsNote, personName, rolesOf, type AttAccess, type AttendanceIndex, type DayEntry, type MarkStatus } from "../shared/rules";
 import { DAY, addDays, dayKey, fmtDayKey, fmtTime, nowIso, weekdayOf, type Row } from "../shared/time";
 import { WEEK_NP, bsKey, dayNum, fmtDay, monthKey, monthLabel, periodDays, useDateMode, type DateMode } from "../lib/nepali";
 
 const CELL: Record<string, string> = {
-  P: "bg-emerald-50 text-emerald-800", H: "bg-amber-50 text-amber-800", A: "bg-red-50 text-red-700",
+  P: "bg-emerald-50 text-emerald-800", W: "bg-violet-50 text-violet-800", H: "bg-amber-50 text-amber-800", A: "bg-red-50 text-red-700",
   L: "bg-blue-50 text-blue-800", Off: "bg-slate-100 text-slate-500",
 };
 const cellTone = (e: DayEntry, code: string) => (e.status === "Present" ? CELL.P : CELL[code] ?? "");
@@ -19,13 +21,15 @@ type Status = MarkStatus | "Not marked";
 /** Soft colour for a pill, strong colour for a selected button. */
 const TONE: Record<Status, { soft: string; strong: string; bar: string }> = {
   Present: { soft: "bg-emerald-50 text-emerald-800 border-emerald-200", strong: "bg-emerald-700 text-white border-emerald-700", bar: "bg-emerald-600" },
+  "Work related": { soft: "bg-violet-50 text-violet-800 border-violet-200", strong: "bg-violet-700 text-white border-violet-700", bar: "bg-violet-500" },
+  // No longer offered; older marks still show.
   "Half day": { soft: "bg-amber-50 text-amber-800 border-amber-200", strong: "bg-amber-600 text-white border-amber-600", bar: "bg-amber-500" },
   Absent: { soft: "bg-red-50 text-red-700 border-red-200", strong: "bg-red-600 text-white border-red-600", bar: "bg-red-500" },
   Leave: { soft: "bg-blue-50 text-blue-800 border-blue-200", strong: "bg-blue-700 text-white border-blue-700", bar: "bg-blue-500" },
   Off: { soft: "bg-slate-100 text-slate-600 border-slate-200", strong: "bg-slate-600 text-white border-slate-600", bar: "bg-slate-400" },
   "Not marked": { soft: "bg-slate-50 text-slate-500 border-slate-200", strong: "bg-slate-500 text-white border-slate-500", bar: "bg-slate-300" },
 };
-const SHORT: Record<Status, string> = { Present: "Present", "Half day": "Half", Absent: "Absent", Leave: "Leave", Off: "Off", "Not marked": "Not marked" };
+const SHORT: Record<Status, string> = { Present: "Present", "Work related": "Work related", "Half day": "Half", Absent: "Absent", Leave: "Leave", Off: "Off", "Not marked": "Not marked" };
 const WEEK = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
 
 /** < Month > for English or Nepali months. `anchor` is any day in the month shown. */
@@ -147,12 +151,15 @@ export default function Attendance() {
 // ------------------------------------------------------------- daily ----
 
 function Daily({ ix, access, cap, day, setDay, mode, onDirty }: { ix: AttendanceIndex; access: AttAccess; cap: number; day: string; setDay: (d: string) => void; mode: DateMode; onDirty: (n: number) => void }) {
-  const { D, needDays, loadedDays, patch } = useData();
+  const { D, needDays, loadedDays, patch, reload } = useData();
   const { session } = useAuth();
   const me = session!.person.id;
   const roles = session!.roles;
   const today = dayKey();
   const [q, setQ] = useState("");
+  // Deleting people: the same rule as the Security page (the Owner, or those the Owner allows; never the Owner or yourself).
+  const grant = grantFrom(peopleList(D), me, roles);
+  const [sel, setSel] = useState<string[]>([]);
   const [filter, setFilter] = useState<Status | null>(null);
   const [open, setOpen] = useState<Row | null>(null);
   const { busy, error, setError, run } = useRun();
@@ -198,10 +205,35 @@ function Daily({ ix, access, cap, day, setDay, mode, onDirty }: { ix: Attendance
   const canEdit = canMarkDay(access, roles, day, today);
   const needle = q.trim().toLowerCase();
   const shown = list.filter((x) => (!filter || x.status === filter) && x.p.full_name.toLowerCase().includes(needle));
-  const present = count("Present") + count("Half day") * 0.5;
+  const present = count("Present") + count("Work related") + count("Half day") * 0.5;
   const expected = list.filter((x) => x.status && x.status !== "Off" && x.status !== "Leave").length;
   const pct = expected ? Math.round((present / expected) * 100) : 0;
-  const stats: Status[] = ["Present", "Half day", "Not marked", "Absent", "Leave", "Off"];
+  const stats: Status[] = ["Present", "Work related", "Not marked", "Absent", "Leave", "Off"];
+  const deletable = (p: Row) => {
+    const theirs = rolesOf(D, p.id);
+    return grant.delete && p.active && p.id !== me && !theirs.includes("Owner") && mayTouch(me, roles, p.id, theirs);
+  };
+  const canPick = shown.filter((x) => deletable(x.p));
+  const picked = canPick.filter((x) => sel.includes(x.p.id));
+  const toggle = (id: string) => setSel((s) => (s.includes(id) ? s.filter((x) => x !== id) : [...s, id]));
+  const removePeople = () => {
+    if (!picked.length) return;
+    const names = picked.map((x) => x.p.full_name);
+    const list = names.length > 8 ? `${names.slice(0, 8).join(", ")} and ${names.length - 8} more` : names.join(", ");
+    if (!window.confirm(`Delete ${names.length} ${names.length === 1 ? "person" : "people"}: ${list}?\n\nThey leave the lists and can no longer sign in. Anyone on site is checked out. Their old attendance stays.`)) return;
+    run(async () => {
+      const failed: { id: string; why: string }[] = [];
+      for (const x of picked) {
+        try { await deletePerson(D, x.p.id); } catch (err) { failed.push({ id: x.p.id, why: `${x.p.full_name}: ${err instanceof Error ? err.message : String(err)}` }); }
+      }
+      const gone = picked.map((x) => x.p.id).filter((id) => !failed.some((f) => f.id === id));
+      setDrafts((d) => Object.fromEntries(Object.entries(d).filter(([id]) => !gone.includes(id))));
+      setSel((s) => s.filter((id) => !gone.includes(id)));
+      await reload();
+      if (failed.length) throw new Error(`${failed.length} not deleted. ${failed[0].why}`);
+      setSavedNote(`Deleted ${gone.length} ${gone.length === 1 ? "person" : "people"}.`);
+    });
+  };
   const label = day === today ? "Today" : day === addDays(today, -1) ? "Yesterday" : `${ago} days ago`;
 
   const put = (id: string, v: { status: MarkStatus | null; note: string | null }) => { setSavedNote(null); setDrafts((x) => ({ ...x, [id]: v })); };
@@ -216,7 +248,12 @@ function Daily({ ix, access, cap, day, setDay, mode, onDirty }: { ix: Attendance
       return;
     }
     if (e.mark ? e.mark.status === s : e.status === s) return drop(p.id); // back to what is saved
-    put(p.id, { status: s, note: null });
+    // Remarks typed for Absent, Leave or Work related stay when switching between them.
+    put(p.id, { status: s, note: needsNote(s) ? (d?.note ?? e.mark?.note ?? null) : null });
+  };
+  const remark = (p: Row, e: DayEntry, cur: Status | null, v: string) => {
+    const d = drafts[p.id];
+    put(p.id, { status: (d ? d.status : cur) as MarkStatus, note: v.slice(0, 200) || null });
   };
 
   const save = () =>
@@ -298,6 +335,15 @@ function Daily({ ix, access, cap, day, setDay, mode, onDirty }: { ix: Attendance
         <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search name" aria-label="Search name" className="w-full max-w-xs rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm" />
         {filter ? <button onClick={() => setFilter(null)} className="text-sm font-semibold text-brand-700 hover:underline">Showing {SHORT[filter].toLowerCase()} only · Show all</button> : null}
         <span className="ml-auto text-xs text-slate-500">{shown.length} of {list.length} people</span>
+        {grant.delete ? (
+          <button
+            disabled={busy || !picked.length}
+            onClick={removePeople}
+            className="rounded-lg border border-red-300 px-3 py-2 text-sm font-semibold text-red-700 hover:bg-red-50 disabled:opacity-40"
+          >
+            Delete selected{picked.length ? ` (${picked.length})` : ""}
+          </button>
+        ) : null}
         {canEdit ? (
           <>
             <Button kind="soft" disabled={busy || !loaded || unmarked.length === 0} onClick={markAll}>
@@ -314,6 +360,9 @@ function Daily({ ix, access, cap, day, setDay, mode, onDirty }: { ix: Attendance
         <table className="w-full text-left text-sm">
           <thead className="bg-slate-50 text-xs uppercase tracking-wide text-slate-500">
             <tr>
+              {grant.delete ? (
+                <th className="w-10 pl-4 pr-0 py-3" aria-label="Select" />
+              ) : null}
               <th className="px-4 py-3">Person</th>
               <th className="px-3 py-3">Gate in</th>
               <th className="px-3 py-3">Gate out</th>
@@ -323,14 +372,19 @@ function Daily({ ix, access, cap, day, setDay, mode, onDirty }: { ix: Attendance
           </thead>
           <tbody className="divide-y divide-slate-100">
             {shown.map(({ p, e, status, changed }) => (
-              <tr key={p.id} className={changed ? "bg-amber-50/70" : "hover:bg-slate-50/60"}>
+              <tr key={p.id} className={changed ? "bg-amber-50/70" : sel.includes(p.id) && deletable(p) ? "bg-red-50/50" : "hover:bg-slate-50/60"}>
+                {grant.delete ? (
+                  <td className="w-10 pl-4 pr-0 py-2.5">
+                    {deletable(p) ? <input type="checkbox" aria-label={`Select ${p.full_name}`} className="h-4 w-4 accent-brand-700" checked={sel.includes(p.id)} onChange={() => toggle(p.id)} /> : null}
+                  </td>
+                ) : null}
                 <td className="px-4 py-2.5">
                   <div className="flex items-center gap-3">
                     <span className={cls("h-9 w-1 rounded-full", status ? TONE[status].bar : "bg-slate-200")} />
                     <span className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-[#f2e6d8] text-xs font-bold text-brand-700">{initials(p.full_name)}</span>
                     <div className="min-w-0">
                       <div className="truncate font-semibold text-slate-900">{p.full_name}</div>
-                      <div className="text-xs text-slate-500">{mainRole(D, p.id) ?? "No role"}</div>
+                      <div className="text-xs text-slate-500">{mainRole(D, p.id) ?? "No role"}{!p.active ? <span className="ml-1.5 font-semibold text-red-600">· Deleted</span> : null}</div>
                     </div>
                   </div>
                 </td>
@@ -359,7 +413,18 @@ function Daily({ ix, access, cap, day, setDay, mode, onDirty }: { ix: Attendance
                         </button>
                       ))}
                     </div>
-                  ) : (
+                  ) : null}
+                  {canEdit && needsNote(status) ? (
+                    <input
+                      value={drafts[p.id] ? drafts[p.id].note ?? "" : e.mark?.note ?? ""}
+                      onChange={(ev) => remark(p, e, status, ev.target.value)}
+                      disabled={busy}
+                      aria-label={`Remarks for ${p.full_name}`}
+                      placeholder={status === "Work related" ? "Remarks: where, what work" : status === "Leave" ? "Remarks: reason for leave" : "Remarks: reason if known"}
+                      className="mt-1.5 w-full min-w-56 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
+                    />
+                  ) : null}
+                  {canEdit ? null : (
                     <button onClick={() => setOpen(p)} className="text-xs font-semibold text-brand-700 hover:underline">Details</button>
                   )}
                 </td>
@@ -556,7 +621,7 @@ function Individual({ ix, access, cap, mode, personId, setPersonId, month, setMo
       ) : (
         <>
           <div className="grid grid-cols-3 gap-3 sm:grid-cols-7">
-            {([["Days worked", worked, "text-slate-900"], ["Present", n("Present"), "text-emerald-700"], ["Half day", n("Half day"), "text-amber-700"], ["Absent", n("Absent"), "text-red-700"], ["Leave", n("Leave"), "text-blue-700"], ["Off", n("Off"), "text-slate-600"], ["Not marked", n("Not marked"), "text-slate-500"]] as const).map(([label, v, tone]) => (
+            {([["Days worked", worked, "text-slate-900"], ["Present", n("Present"), "text-emerald-700"], ["Work related", n("Work related"), "text-violet-700"], ["Absent", n("Absent"), "text-red-700"], ["Leave", n("Leave"), "text-blue-700"], ["Off", n("Off"), "text-slate-600"], ["Not marked", n("Not marked"), "text-slate-500"]] as const).map(([label, v, tone]) => (
               <div key={label} className="rounded-2xl border border-slate-200 bg-white p-3 text-center">
                 <div className={cls("text-2xl font-bold", tone)}>{v}</div>
                 <div className="text-xs font-semibold uppercase tracking-wide text-slate-500">{label}</div>
@@ -582,7 +647,7 @@ function Individual({ ix, access, cap, mode, personId, setPersonId, month, setMo
                 <button disabled={busy || !chosen.some((c) => c.e!.mark)} onClick={removeMarks} className="rounded-lg px-3 py-1.5 text-sm font-semibold text-slate-600 hover:underline disabled:opacity-40">Remove marks</button>
               </div>
               <div className="max-w-md">
-                <Field label="Note (optional)" value={note} onChange={(v) => setNote(v.slice(0, 200))} placeholder="On leave for wedding" />
+                <Field label="Remarks (optional)" value={note} onChange={(v) => setNote(v.slice(0, 200))} placeholder="On leave for wedding" />
               </div>
               <ErrorText text={error} />
             </Card>
@@ -688,7 +753,7 @@ function Monthly({ ix, access, cap, mode, month, setMonth, onOpenDay, onOpenPers
         ))}
       </div>
 
-      <p className="mb-2 text-xs text-slate-500">D day shift · N night shift · P present (marked) · H half day · A absent · L leave · Off weekly off. {access === "edit" ? "Click a day to open it in Daily attendance." : "Click a day to see it."}</p>
+      <p className="mb-2 text-xs text-slate-500">D day shift · N night shift · P present (marked) · W work related · A absent · L leave · Off weekly off. {access === "edit" ? "Click a day to open it in Daily attendance." : "Click a day to see it."}</p>
 
       {!ready ? (
         <p className="rounded-xl border border-slate-200 bg-white p-6 text-center text-sm text-slate-500">Loading this month...</p>
@@ -844,7 +909,7 @@ function MarkModal({ p, day, entry: e, initial, canEdit, me, onClose, onSaved }:
               <button key={s} onClick={() => setStatus(s)} aria-pressed={status === s} className={cls("rounded-full border px-4 py-1.5 text-sm font-semibold", status === s ? "border-brand-700 bg-brand-700 text-white" : "border-slate-300 bg-white text-slate-700 hover:bg-slate-50")}>{s}</button>
             ))}
           </div>
-          <Field label="Note (optional)" value={note} onChange={(v) => setNote(v.slice(0, 200))} placeholder="Left early, sent home" />
+          <Field label="Remarks (optional)" value={note} onChange={(v) => setNote(v.slice(0, 200))} placeholder="Left early, sent home" />
           <div className="mt-3"><ErrorText text={error} /></div>
           <div className="mt-4 flex justify-between gap-2">
             {e.mark ? <Button kind="ghost" disabled={busy} onClick={reset}>Remove mark</Button> : <span />}

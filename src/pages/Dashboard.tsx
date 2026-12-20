@@ -81,6 +81,15 @@ export default function Dashboard() {
     row.briquettes = showBriq ? +(briquetteKg(D, new Date(b.a), new Date(b.b), undefined, now) / 1000).toFixed(1) : 0;
     return row;
   }), [D, buckets, mat, showPellets, showBriq]); // eslint-disable-line react-hooks/exhaustive-deps
+  // The chart draws a line only where there is data: an empty day is a gap (joined over), not a drop to 0. The table keeps the zeros.
+  const chartSeries = useMemo(() => series.map((r) => Object.fromEntries(Object.entries(r).map(([k, v]) => [k, k === "day" || v !== 0 ? v : null]))), [series]);
+  // Dots on the real points while there are few of them, so a single day with data still shows.
+  const dotOf = (key: string, color: string) => (chartSeries.filter((r) => r[key] != null).length <= 40 ? { r: 3, fill: color, strokeWidth: 0 } : false);
+
+  const perWhat = byHour ? "hour" : buckets.length && buckets[0].b - buckets[0].a > DAY ? "week" : "day";
+  // The title follows the material chosen at the top.
+  const lineTitle = !mat ? "Raw material received, pellets and briquettes made"
+    : mat === pelletMat?.id ? "Pellets made" : mat === briqMat?.id ? "Briquettes made" : rawAll.some((m) => m.id === mat) ? `${D.material.find((m) => m.id === mat)?.name} received` : D.material.find((m) => m.id === mat)?.name ?? "Material";
 
   const Tile = ({ k, label, value, sub }: { k: Drill; label: string; value: string; sub: string }) => (
     <button onClick={() => setDrill(drill === k ? null : k)} className={`rounded-2xl border bg-card p-4 text-left shadow-sm transition hover:border-brand-600 ${drill === k ? "border-brand-700 ring-1 ring-brand-700" : "border-slate-200"}`}>
@@ -171,7 +180,10 @@ export default function Dashboard() {
       <div className="mt-6 grid gap-4 lg:grid-cols-3">
         <Card className="lg:col-span-2">
           <div className="mb-2 flex items-center justify-between">
-            <h2 className="font-semibold">Per {byHour ? "hour" : buckets.length && buckets[0].b - buckets[0].a > DAY ? "week" : "day"} (tons)</h2>
+            <div>
+              <h2 className="font-semibold">{lineTitle}</h2>
+              <p className="text-xs text-slate-500">Tons per {perWhat}</p>
+            </div>
             <Button small kind="ghost" onClick={() => setLineAsTable(!lineAsTable)}>{lineAsTable ? "Chart" : "Table"}</Button>
           </div>
           {lineAsTable ? (
@@ -189,16 +201,16 @@ export default function Dashboard() {
           ) : (
             <div className="h-72">
               <ResponsiveContainer>
-                <LineChart data={series}>
+                <LineChart data={chartSeries}>
                   <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
                   <XAxis dataKey="day" fontSize={12} />
                   <YAxis fontSize={12} />
                   <Tooltip />
                   <Legend />
-                  {byMaterial.map((m) => <Line key={m.id} type="monotone" dataKey={`m_${m.id}`} name={m.name} stroke={m.color} strokeWidth={2} dot={false} />)}
-                  {showTotal ? <Line type="monotone" dataKey="raw" name="Raw total" stroke="#94a3b8" strokeWidth={2} strokeDasharray="5 4" dot={false} /> : null}
-                  {showPellets ? <Line type="monotone" dataKey="pellets" name="Pellets" stroke={PELLET_COLOR} strokeWidth={3} dot={false} /> : null}
-                  {showBriq ? <Line type="monotone" dataKey="briquettes" name="Briquettes" stroke={BRIQ_COLOR} strokeWidth={3} dot={false} /> : null}
+                  {byMaterial.map((m) => <Line key={m.id} type="monotone" dataKey={`m_${m.id}`} name={m.name} stroke={m.color} strokeWidth={2} dot={dotOf(`m_${m.id}`, m.color)} connectNulls />)}
+                  {showTotal ? <Line type="monotone" dataKey="raw" name="Raw total" stroke="#94a3b8" strokeWidth={2} strokeDasharray="5 4" dot={dotOf("raw", "#94a3b8")} connectNulls /> : null}
+                  {showPellets ? <Line type="monotone" dataKey="pellets" name="Pellets" stroke={PELLET_COLOR} strokeWidth={3} dot={dotOf("pellets", PELLET_COLOR)} connectNulls /> : null}
+                  {showBriq ? <Line type="monotone" dataKey="briquettes" name="Briquettes" stroke={BRIQ_COLOR} strokeWidth={3} dot={dotOf("briquettes", BRIQ_COLOR)} connectNulls /> : null}
                 </LineChart>
               </ResponsiveContainer>
             </div>

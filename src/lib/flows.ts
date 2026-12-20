@@ -108,22 +108,23 @@ export async function truckIn(D: Data, me: string, t: Truck & { supplierId: stri
   return full ? `${yard.name} reached its limit of ${yard.holds_trucks} trucks and is closed for filling.` : null;
 }
 
-export async function truckOut(D: Data, me: string, t: Truck & { buyerId: string; challan: string; po: string }) {
+export async function truckOut(D: Data, me: string, t: Truck & { buyerId: string; challan: string; po: string; batchId?: string }) {
   const base = ticketBase(D, t, me);
   if (!t.buyerId) throw new Error("Choose the buyer");
   const challan = t.challan.trim();
   if (!challan) throw new Error("Enter the challan no. from the challan book");
   if (D.weigh_ticket.some((x) => x.challan_no === challan)) throw new Error(`Challan ${challan} is already used.`);
-  await push([{ table: "weigh_ticket", data: { ...base, direction: "out", buyer_id: t.buyerId, challan_no: challan, po_no: t.po.trim() || null } }]);
+  await push([{ table: "weigh_ticket", data: { ...base, direction: "out", buyer_id: t.buyerId, batch_id: t.batchId || null, challan_no: challan, po_no: t.po.trim() || null } }]);
 }
 
-export async function weighOut(ticket: Row, secondKg: string, me: string) {
+/** `batchId`: on a sale, the yard batch it was sold from ("" for none). */
+export async function weighOut(ticket: Row, secondKg: string, me: string, batchId?: string) {
   const w = Number(secondKg);
   if (!Number.isInteger(w) || w <= 0) throw new Error("Enter the second weight as whole kg");
   const isIn = ticket.direction === "in";
   const net = isIn ? num(ticket.first_kg) - w : w - num(ticket.first_kg);
   if (net <= 0) throw new Error(isIn ? "The empty truck must weigh less than the loaded truck." : "The loaded truck must weigh more than the empty truck.");
-  await push([{ table: "weigh_ticket", data: { id: ticket.id, second_kg: w, second_at: nowIso(), out_by: me } }]);
+  await push([{ table: "weigh_ticket", data: { id: ticket.id, second_kg: w, second_at: nowIso(), out_by: me, ...(isIn || batchId === undefined ? {} : { batch_id: batchId || null }) } }]);
   return net;
 }
 

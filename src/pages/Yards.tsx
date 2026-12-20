@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { useData } from "../lib/data";
 import { Badge, Card, Modal, PageHeader, Select, Table, Td } from "../components/ui";
 import { DAY, kgFmt, tonFmt } from "../lib/util";
-import { batchCode, batchMaterial, batchTickets, briquetteKg, num, personName, sumNet, ticketNet } from "../shared/rules";
+import { batchCode, batchMaterial, batchSales, batchTickets, briquetteKg, num, personName, sumNet, ticketNet } from "../shared/rules";
 import type { Data } from "../shared/types";
 import { fmtDateTime, HOUR, type Row } from "../shared/time";
 
@@ -99,7 +99,7 @@ export default function Yards() {
     }
     const o = out.get(b.id);
     const made = o ? o.pellets + o.briquettes : 0;
-    return { tickets, raw, mat, moist: moist.length ? moist.reduce((a, c) => a + c, 0) / moist.length : null, state, left, o, yieldPct: raw > 0 && b.started_at && o ? (made / raw) * 100 : null };
+    return { tickets, sold: batchSales(D, b.id), raw, mat, moist: moist.length ? moist.reduce((a, c) => a + c, 0) / moist.length : null, state, left, o, yieldPct: raw > 0 && b.started_at && o ? (made / raw) * 100 : null };
   };
 
   return (
@@ -132,7 +132,7 @@ export default function Yards() {
         })}
       </div>
 
-      <Table head={["Batch", "Material", "Trucks", "Raw in", "Avg moisture", "State", "Opened", "Fed from", "Emptied", "Left", "Pellets", "Briquettes", "Yield"]} empty="No batches in this period.">
+      <Table head={["Batch", "Material", "Trucks", "Raw in", "Avg moisture", "State", "Opened", "Fed from", "Emptied", "Left", "Pellets", "Briquettes", "Yield", "Sold"]} empty="No batches in this period.">
         {rows.map((b) => {
           const i = info(b);
           return (
@@ -144,6 +144,7 @@ export default function Yards() {
               <Td>{i.left ?? "-"}</Td>
               <Td>{i.o ? `${tonFmt(i.o.pellets)} t` : "-"}</Td><Td>{i.o ? `${tonFmt(i.o.briquettes)} t` : "-"}</Td>
               <Td className="font-semibold">{i.yieldPct != null ? `${i.yieldPct.toFixed(0)}%` : "-"}</Td>
+              <Td>{i.sold.length ? `${tonFmt(sumNet(i.sold))} t` : "-"}</Td>
             </tr>
           );
         })}
@@ -158,6 +159,15 @@ export default function Yards() {
                 <Td>#{t.wbsn}</Td><Td>{t.vehicle_no}</Td><Td>{D.supplier.find((s) => s.id === t.supplier_id)?.name ?? "-"}</Td>
                 <Td>{kgFmt(num(t.first_kg))}</Td><Td>{t.second_kg != null ? kgFmt(num(t.second_kg)) : "-"}</Td><Td className="font-semibold">{kgFmt(ticketNet(t))}</Td>
                 <Td>{[t.moisture_1, t.moisture_2, t.moisture_3].map((v) => (v == null ? "-" : num(v))).join(" / ")}</Td>
+              </tr>
+            ))}
+          </Table>
+          <h3 className="mb-2 mt-5 font-semibold">Sold from this batch</h3>
+          <Table head={["Serial", "Vehicle", "Buyer", "Product", "Challan", "Net"]} empty="No sale has this yard chosen.">
+            {batchSales(D, open.id).map((t) => (
+              <tr key={t.id}>
+                <Td>#{t.wbsn}</Td><Td>{t.vehicle_no}</Td><Td>{D.buyer.find((s) => s.id === t.buyer_id)?.name ?? "-"}</Td><Td>{D.material.find((m) => m.id === t.material_id)?.name ?? "-"}</Td>
+                <Td>{t.challan_no ?? "-"}</Td><Td className="font-semibold">{t.second_kg != null ? `${kgFmt(ticketNet(t))} kg` : "Not yet weighed out"}</Td>
               </tr>
             ))}
           </Table>

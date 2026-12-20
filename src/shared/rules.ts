@@ -67,8 +67,13 @@ export function busyPeople(D: Data): Map<string, Row> {
 
 // ---------------------------------------------------- attendance sheet ----
 
-export const MARK_STATUSES = ["Present", "Half day", "Absent", "Leave", "Off"] as const;
-export type MarkStatus = (typeof MARK_STATUSES)[number];
+/** The statuses offered when marking. "Work related" is away on factory work and counts as a full day. */
+export const MARK_STATUSES = ["Present", "Absent", "Leave", "Work related", "Off"] as const;
+/** Half day is no longer offered, but marks saved before still show and count as half a day. */
+export type MarkStatus = (typeof MARK_STATUSES)[number] | "Half day";
+/** These ask for remarks: why the person was away. */
+export const NOTE_STATUSES: readonly string[] = ["Absent", "Leave", "Work related"];
+export const needsNote = (status: string | null | undefined) => !!status && NOTE_STATUSES.includes(status);
 /** The weekly day off: Saturday. Someone who comes in anyway is Present. */
 export const WEEKLY_OFF = 6;
 
@@ -170,12 +175,12 @@ export function attendancePeople(D: Data, ix: AttendanceIndex, days: string[]) {
 }
 
 /** How much of a day's work this counts as. */
-export const dayShare = (status: string | null | undefined) => (status === "Present" ? 1 : status === "Half day" ? 0.5 : 0);
+export const dayShare = (status: string | null | undefined) => (status === "Present" || status === "Work related" ? 1 : status === "Half day" ? 0.5 : 0);
 
 /** The letter on the monthly sheet: the shift for someone present, otherwise the status. */
 export function dayCode(D: Data, e: DayEntry): string {
   if (e.status === "Present") return e.gate ? (shiftWindow(D.shift, new Date(e.gate.shift_start))?.shift.name?.[0]?.toUpperCase() ?? "P") : "P";
-  return e.status === "Half day" ? "H" : e.status === "Absent" ? "A" : e.status === "Leave" ? "L" : e.status === "Off" ? "Off" : "";
+  return e.status === "Work related" ? "W" : e.status === "Half day" ? "H" : e.status === "Absent" ? "A" : e.status === "Leave" ? "L" : e.status === "Off" ? "Off" : "";
 }
 
 // ----------------------------------------------------------- machines ----
@@ -257,7 +262,21 @@ export const ticketNet = (t: Row): number | null =>
   t.second_kg == null ? null : t.direction === "in" ? num(t.first_kg) - num(t.second_kg) : num(t.second_kg) - num(t.first_kg);
 
 export const batchCode = (D: Data, b: Row) => `${D.yard.find((y) => y.id === b.yard_id)?.letter ?? "?"}-${pad(num(b.seq), 2)}`;
-export const batchTickets = (D: Data, batchId: string) => D.weigh_ticket.filter((t) => t.batch_id === batchId);
+/** The trucks that unloaded at the batch. A sale carries the batch it was sold from, so sales are left out here. */
+export const batchTickets = (D: Data, batchId: string) => D.weigh_ticket.filter((t) => t.batch_id === batchId && t.direction !== "out");
+/** The sales trucks loaded from the batch. */
+export const batchSales = (D: Data, batchId: string) => D.weigh_ticket.filter((t) => t.batch_id === batchId && t.direction === "out");
+export const batchState = (b: Row) => (b.finished_at ? "Empty" : b.started_at ? "Feeding" : b.closed_at ? "Closed" : "Filling");
+/** "Yard A · A-08", for a ticket's yard; null when none was chosen. */
+export function yardBatchName(D: Data, batchId: string | null | undefined): string | null {
+  const b = batchId ? D.yard_batch.find((x) => x.id === batchId) : undefined;
+  return b ? `${D.yard.find((y) => y.id === b.yard_id)?.name ?? "?"} · ${batchCode(D, b)}` : null;
+}
+/** Batches a sale can come from: the newest four of each yard (emptied ones too, as the product is sold later), and the one already chosen. */
+export function saleBatches(D: Data, chosen?: string | null): Row[] {
+  return [...D.yard].sort((a, b) => String(a.letter).localeCompare(String(b.letter))).flatMap((y) =>
+    D.yard_batch.filter((b) => b.yard_id === y.id).sort((a, b) => num(b.seq) - num(a.seq)).filter((b, i) => i < 4 || b.id === chosen));
+}
 
 /** The yard's current batch: filled and not yet marked empty. */
 export const activeBatch = (D: Data, yardId: string) =>

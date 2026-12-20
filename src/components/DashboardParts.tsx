@@ -199,6 +199,7 @@ export function TicketModal({ D, ticketId, owner, onClose }: { D: Data; ticketId
     rows.push(["Unloaded at", batch ? `${D.yard.find((y) => y.id === batch.yard_id)?.name ?? "-"} · ${batchCode(D, batch)}` : "-"]);
     rows.push(["Lab result", lab ? `${lab.report_no} · ${lab.method}${lab.moisture_pct != null ? ` · moisture ${num(lab.moisture_pct)}%` : ""}${lab.ash_pct != null ? ` · ash ${num(lab.ash_pct)}%` : ""}` : "No lab test"]);
   } else {
+    rows.push(["Sold from yard", batch ? `${D.yard.find((y) => y.id === batch.yard_id)?.name ?? "-"} · ${batchCode(D, batch)}` : "-"]);
     rows.push(["Challan", String(t.challan_no ?? "-")]);
   }
   rows.push(["Driver", [t.driver_name, t.driver_contact].filter(Boolean).join(" · ") || "-"]);
