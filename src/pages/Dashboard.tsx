@@ -1,6 +1,6 @@
 import { seesMoney } from "../lib/roles";
 import { useEffect, useMemo, useState } from "react";
-import { CartesianGrid, Cell, Legend, Line, LineChart, Pie, PieChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
+import { Bar, BarChart, CartesianGrid, Cell, Legend, Pie, PieChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { useNavigate } from "react-router-dom";
 import { useData } from "../lib/data";
 import { useAuth } from "../lib/auth";
@@ -15,7 +15,7 @@ import { fiscalYearStart, fmtDateTime, fmtTime, periodRange } from "../shared/ti
 
 type PeriodKey = "today" | "yesterday" | "7d" | "30d" | "fy" | "custom";
 type Drill = "raw" | "sales" | "pellets" | "briquettes" | "machines" | "people" | "yards";
-// Pellets and briquettes keep their own colours; each raw material gets one of the others, the same in the line and the pie.
+// Pellets and briquettes keep their own colours; each raw material gets one of the others, the same in the bars and the pie.
 const PELLET_COLOR = "#2e7d32";
 const BRIQ_COLOR = "#1d4ed8";
 const MAT_COLORS = ["#744820", "#c2410c", "#7c3aed", "#0e7490", "#be123c", "#ca8a04", "#db2777", "#475569"];
@@ -32,7 +32,7 @@ export default function Dashboard() {
   const [customTo, setCustomTo] = useState(dayLabel(new Date()));
   const [materialId, setMaterialId] = useState("");
   const [drill, setDrill] = useState<Drill | null>(null);
-  const [lineAsTable, setLineAsTable] = useState(false);
+  const [barAsTable, setBarAsTable] = useState(false);
   const [pieAsTable, setPieAsTable] = useState(false);
 
   const now = new Date();
@@ -81,14 +81,14 @@ export default function Dashboard() {
     row.briquettes = showBriq ? +(briquetteKg(D, new Date(b.a), new Date(b.b), undefined, now) / 1000).toFixed(1) : 0;
     return row;
   }), [D, buckets, mat, showPellets, showBriq]); // eslint-disable-line react-hooks/exhaustive-deps
-  // The chart draws a line only where there is data: an empty day is a gap (joined over), not a drop to 0. The table keeps the zeros.
+  // An empty day has no bar and is left out of the hover box. The table keeps the zeros.
   const chartSeries = useMemo(() => series.map((r) => Object.fromEntries(Object.entries(r).map(([k, v]) => [k, k === "day" || v !== 0 ? v : null]))), [series]);
-  // Dots on the real points while there are few of them, so a single day with data still shows.
-  const dotOf = (key: string, color: string) => (chartSeries.filter((r) => r[key] != null).length <= 40 ? { r: 3, fill: color, strokeWidth: 0 } : false);
 
+  // A product with nothing made in the period takes no room in the chart.
+  const hasData = (key: string) => chartSeries.some((r) => r[key] != null);
   const perWhat = byHour ? "hour" : buckets.length && buckets[0].b - buckets[0].a > DAY ? "week" : "day";
   // The title follows the material chosen at the top.
-  const lineTitle = !mat ? "Raw material received, pellets and briquettes made"
+  const barTitle = !mat ? "Raw material received, pellets and briquettes made"
     : mat === pelletMat?.id ? "Pellets made" : mat === briqMat?.id ? "Briquettes made" : rawAll.some((m) => m.id === mat) ? `${D.material.find((m) => m.id === mat)?.name} received` : D.material.find((m) => m.id === mat)?.name ?? "Material";
 
   const Tile = ({ k, label, value, sub }: { k: Drill; label: string; value: string; sub: string }) => (
@@ -181,12 +181,12 @@ export default function Dashboard() {
         <Card className="lg:col-span-2">
           <div className="mb-2 flex items-center justify-between">
             <div>
-              <h2 className="font-semibold">{lineTitle}</h2>
+              <h2 className="font-semibold">{barTitle}</h2>
               <p className="text-xs text-slate-500">Tons per {perWhat}</p>
             </div>
-            <Button small kind="ghost" onClick={() => setLineAsTable(!lineAsTable)}>{lineAsTable ? "Chart" : "Table"}</Button>
+            <Button small kind="ghost" onClick={() => setBarAsTable(!barAsTable)}>{barAsTable ? "Chart" : "Table"}</Button>
           </div>
-          {lineAsTable ? (
+          {barAsTable ? (
             <Table head={[byHour ? "Hour" : "Day", ...byMaterial.map((m) => m.name), ...(showTotal ? ["Raw total"] : []), ...(showPellets ? ["Pellets"] : []), ...(showBriq ? ["Briquettes"] : [])]}>
               {series.map((d) => (
                 <tr key={String(d.day)}>
@@ -201,17 +201,17 @@ export default function Dashboard() {
           ) : (
             <div className="h-72">
               <ResponsiveContainer>
-                <LineChart data={chartSeries}>
-                  <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
+                {/* Raw materials are stacked, so the height of that bar is the raw total; pellets and briquettes stand beside it. */}
+                <BarChart data={chartSeries} barGap={1} barCategoryGap="12%">
+                  <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" vertical={false} />
                   <XAxis dataKey="day" fontSize={12} />
                   <YAxis fontSize={12} />
-                  <Tooltip />
+                  <Tooltip cursor={{ fill: "#e2e8f0", opacity: 0.5 }} labelFormatter={(day) => { const t = series.find((x) => x.day === day)?.raw; return showTotal && t ? `${day} · raw total ${t} t` : day; }} formatter={(v) => `${v} t`} />
                   <Legend />
-                  {byMaterial.map((m) => <Line key={m.id} type="monotone" dataKey={`m_${m.id}`} name={m.name} stroke={m.color} strokeWidth={2} dot={dotOf(`m_${m.id}`, m.color)} connectNulls />)}
-                  {showTotal ? <Line type="monotone" dataKey="raw" name="Raw total" stroke="#94a3b8" strokeWidth={2} strokeDasharray="5 4" dot={dotOf("raw", "#94a3b8")} connectNulls /> : null}
-                  {showPellets ? <Line type="monotone" dataKey="pellets" name="Pellets" stroke={PELLET_COLOR} strokeWidth={3} dot={dotOf("pellets", PELLET_COLOR)} connectNulls /> : null}
-                  {showBriq ? <Line type="monotone" dataKey="briquettes" name="Briquettes" stroke={BRIQ_COLOR} strokeWidth={3} dot={dotOf("briquettes", BRIQ_COLOR)} connectNulls /> : null}
-                </LineChart>
+                  {byMaterial.map((m) => <Bar key={m.id} dataKey={`m_${m.id}`} name={m.name} stackId="raw" fill={m.color} maxBarSize={48} />)}
+                  {showPellets && hasData("pellets") ? <Bar dataKey="pellets" name="Pellets" fill={PELLET_COLOR} maxBarSize={48} /> : null}
+                  {showBriq && hasData("briquettes") ? <Bar dataKey="briquettes" name="Briquettes" fill={BRIQ_COLOR} maxBarSize={48} /> : null}
+                </BarChart>
               </ResponsiveContainer>
             </div>
           )}
