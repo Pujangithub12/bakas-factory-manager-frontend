@@ -5,13 +5,17 @@ import { newId, push } from "../lib/api";
 import { truckIn, truckOut, weighOut, stopFilling, countBags, lastBagCountTo } from "../lib/flows";
 import { Badge, Button, Card, ErrorText, Field, Modal, PageHeader, Select, Table, TextArea, Td, useRun } from "../components/ui";
 import { DAY, kgFmt } from "../lib/util";
-import { activeBatch, batchCode, batchMaterial, batchState, batchTickets, nextChallan, num, saleBatches, suggestYard, ticketNet, yardBatchName } from "../shared/rules";
+import { activeBatch, batchCode, batchMaterial, batchState, batchTickets, mayEditTicket, nextChallan, num, saleBatches, suggestYard, ticketChanges, ticketForm, ticketNet, yardBatchName, type TicketForm } from "../shared/rules";
 import { fmtDateTime, fmtTime, type Row } from "../shared/time";
 
 export default function Weighbridge() {
   const { D, reload, needDays, challan } = useData();
   const [modal, setModal] = useState<"in" | "out" | "bags" | null>(null);
   const [weighing, setWeighing] = useState<Row | null>(null);
+  const [editing, setEditing] = useState<Row | null>(null);
+  const { session } = useAuth();
+  const canEdit = (t: Row) => mayEditTicket(session?.roles ?? [], session?.person.id ?? "", t);
+  const editBtn = (t: Row) => (canEdit(t) ? <Button small kind="ghost" onClick={() => setEditing(t)}>Edit</Button> : null);
   const [days, setDays] = useState("1");
   const { error, run } = useRun(reload);
   useEffect(() => needDays(Number(days) + 2), [days, needDays]);
@@ -41,7 +45,7 @@ export default function Weighbridge() {
             <Td>{matName(t.material_id)}</Td><Td>{party(t)}</Td>
             <Td>{kgFmt(num(t.first_kg))} kg {t.direction === "in" ? "gross" : "empty"}</Td>
             <Td>{yardOf(t)}</Td><Td>{t.challan_no ?? "-"}</Td><Td>{fmtTime(t.first_at)}</Td>
-            <Td><Button small onClick={() => setWeighing(t)}>Weigh out</Button></Td>
+            <Td><div className="flex gap-1"><Button small onClick={() => setWeighing(t)}>Weigh out</Button>{editBtn(t)}</div></Td>
           </tr>
         ))}
       </Table>
@@ -67,7 +71,7 @@ export default function Weighbridge() {
         <h2 className="font-semibold">Register</h2>
         <Select value={days} onChange={(v) => setDays(v || "1")} placeholder="Period" options={[{ value: "1", label: "Last 24 hours" }, { value: "7", label: "Last 7 days" }, { value: "30", label: "Last 30 days" }]} />
       </div>
-      <Table head={["Weighed out", "Serial", "Vehicle", "Direction", "Material", "Party", "Gross / empty", "Net", "Yard", "Challan", "Moisture"]} empty="No finished trucks in this period.">
+      <Table head={["Weighed out", "Serial", "Vehicle", "Direction", "Material", "Party", "Gross / empty", "Net", "Yard", "Challan", "Moisture", ""]} empty="No finished trucks in this period.">
         {done.map((t) => (
           <tr key={t.id}>
             <Td>{fmtDateTime(t.second_at)}</Td><Td>#{t.wbsn}</Td><Td className="font-semibold">{t.vehicle_no}</Td>
@@ -76,6 +80,7 @@ export default function Weighbridge() {
             <Td>{kgFmt(num(t.first_kg))} / {kgFmt(num(t.second_kg))}</Td><Td className="font-semibold">{kgFmt(ticketNet(t))} kg</Td>
             <Td>{yardOf(t)}</Td><Td>{t.challan_no ?? "-"}</Td>
             <Td>{t.direction === "in" ? [t.moisture_1, t.moisture_2, t.moisture_3].map((v) => (v == null ? "-" : num(v))).join(" / ") : ""}</Td>
+            <Td>{editBtn(t)}</Td>
           </tr>
         ))}
       </Table>
@@ -83,6 +88,7 @@ export default function Weighbridge() {
       {modal === "in" ? <TruckInModal onClose={() => setModal(null)} onSaved={reload} /> : null}
       {modal === "out" ? <TruckOutModal suggestion={nextChallan(D, challan)} onClose={() => setModal(null)} onSaved={reload} /> : null}
       {modal === "bags" ? <BagCountModal onClose={() => setModal(null)} onSaved={reload} /> : null}
+      {editing ? <EditTicketModal ticket={editing} onClose={() => setEditing(null)} onSaved={reload} /> : null}
       {weighing ? <WeighOutModal ticket={weighing} onClose={() => setWeighing(null)} onSaved={reload} /> : null}
     </div>
   );
@@ -214,6 +220,58 @@ function TruckOutModal({ suggestion, onClose, onSaved }: { suggestion: string; o
         <div className="flex justify-end gap-2">
           <Button kind="ghost" onClick={onClose}>Close</Button>
           <Button disabled={busy} onClick={async () => { if (await run(() => truckOut(D, session!.person.id, f))) onClose(); }}>Save truck out</Button>
+        </div>
+      </div>
+    </Modal>
+  );
+}
+
+/** Correct a weighbridge entry: by whoever entered or weighed it out, or management and the accountant. */
+function EditTicketModal({ ticket, onClose, onSaved }: { ticket: Row; onClose: () => void; onSaved: () => void }) {
+  const { D } = useData();
+  const [f, setF] = useState<TicketForm>(() => ticketForm(ticket));
+  const { busy, error, run } = useRun(onSaved);
+  const set = (k: keyof TicketForm) => (v: string) => setF((x) => ({ ...x, [k]: v }));
+  const digits = (k: keyof TicketForm) => (v: string) => set(k)(v.replace(/\D/g, ""));
+  const isIn = ticket.direction === "in";
+  const done = ticket.second_kg != null;
+  const first = Number(f.first), second = Number(f.second);
+  const net = done && f.first && f.second ? (isIn ? first - second : second - first) : null;
+  const yard = isIn ? yardBatchName(D, ticket.batch_id) : null;
+  return (
+    <Modal title={`Edit ${isIn ? "truck in" : "sale"} #${ticket.wbsn}`} onClose={onClose} wide>
+      <p className="mb-3 text-sm text-slate-500">Entered {fmtDateTime(ticket.first_at)}{done ? `, weighed out ${fmtDateTime(ticket.second_at)}` : ", not weighed out yet"}. The change is kept in the log.</p>
+      <div className="grid gap-3 md:grid-cols-2">
+        <Field label="Weighbridge serial no." value={f.wbsn} onChange={digits("wbsn")} />
+        <Field label="Vehicle no." value={f.vehicleNo} onChange={set("vehicleNo")} />
+        <Select label="Vehicle type" value={f.vehicleType} onChange={set("vehicleType")} options={VEHICLES} />
+        <Field label="Driver name" value={f.driver} onChange={set("driver")} />
+        <Field label="Driver contact" value={f.contact} onChange={set("contact")} />
+        <Select label={isIn ? "Supplier" : "Buyer"} value={f.partyId} onChange={set("partyId")} options={(isIn ? D.supplier : D.buyer).map((s) => ({ value: s.id, label: s.name }))} />
+        <Select label={isIn ? "Material" : "Product"} value={f.materialId} onChange={set("materialId")} options={D.material.filter((x) => (x.kind === "Raw") === isIn).map((x) => ({ value: x.id, label: x.name }))} />
+        <Field label={isIn ? "First weight: gross (kg)" : "First weight: empty truck (kg)"} value={f.first} onChange={digits("first")} />
+        {done ? <Field label={isIn ? "Second weight: empty truck (kg)" : "Second weight: loaded truck (kg)"} value={f.second} onChange={digits("second")} /> : null}
+        {isIn ? (
+          <>
+            {[0, 1, 2].map((i) => <Field key={i} label={`Moisture ${i + 1} (%)`} value={f.moisture[i]} onChange={(v) => setF((x) => { const m = [...x.moisture] as TicketForm["moisture"]; m[i] = v; return { ...x, moisture: m }; })} />)}
+            <Field label="Collected area (optional)" value={f.area} onChange={set("area")} />
+            <p className="self-end text-sm text-slate-500">Unloaded at {yard ?? "-"} (not changed here).</p>
+          </>
+        ) : (
+          <>
+            <Field label="Challan no." value={f.challan} onChange={set("challan")} />
+            <Field label="Buyer's P.O. no." value={f.po} onChange={set("po")} />
+            <SoldFrom value={f.batchId} onChange={set("batchId")} />
+          </>
+        )}
+      </div>
+      <div className="mt-3"><TextArea label="Remarks" value={f.remarks} onChange={set("remarks")} /></div>
+      {net != null ? <p className={`mt-2 text-lg font-bold ${net > 0 ? "text-emerald-700" : "text-red-700"}`}>Net {kgFmt(net)} kg</p> : null}
+      <div className="mt-3 space-y-3">
+        <ErrorText text={error} />
+        <div className="flex justify-end gap-2">
+          <Button kind="ghost" onClick={onClose}>Cancel</Button>
+          <Button disabled={busy} onClick={async () => { if (await run(() => push([{ table: "weigh_ticket", data: ticketChanges(D, ticket, f) }]))) onClose(); }}>Save changes</Button>
         </div>
       </div>
     </Modal>

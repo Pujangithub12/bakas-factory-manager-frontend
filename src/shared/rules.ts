@@ -304,6 +304,63 @@ export function batchMaterial(D: Data, b: Row): Row | undefined {
   return t ? D.material.find((m) => m.id === t.material_id) : undefined;
 }
 
+/** Who may correct a weighbridge entry: whoever entered or weighed it out, and the Owner, Manager, Engineer, Supervisor or Accountant. */
+export const TICKET_EDITORS = ["Owner", "Manager", "Engineer", "Supervisor", "Accountant"];
+export const mayEditTicket = (roles: string[], me: string, t: Row) => t.entered_by === me || t.out_by === me || roles.some((r) => TICKET_EDITORS.includes(r));
+
+/** The fields of a weighbridge entry as typed in the edit form. */
+export type TicketForm = {
+  wbsn: string; vehicleNo: string; vehicleType: string; driver: string; contact: string; partyId: string; materialId: string;
+  first: string; second: string; moisture: [string, string, string]; area: string; challan: string; po: string; remarks: string; batchId: string;
+};
+export const ticketForm = (t: Row): TicketForm => ({
+  wbsn: String(t.wbsn ?? ""), vehicleNo: t.vehicle_no ?? "", vehicleType: t.vehicle_type ?? "", driver: t.driver_name ?? "", contact: t.driver_contact ?? "",
+  partyId: (t.direction === "in" ? t.supplier_id : t.buyer_id) ?? "", materialId: t.material_id ?? "",
+  first: t.first_kg == null ? "" : String(num(t.first_kg)), second: t.second_kg == null ? "" : String(num(t.second_kg)),
+  moisture: [t.moisture_1, t.moisture_2, t.moisture_3].map((v) => (v == null ? "" : String(num(v)))) as [string, string, string],
+  area: t.collected_area ?? "", challan: t.challan_no ?? "", po: t.po_no ?? "", remarks: t.remarks ?? "", batchId: t.batch_id ?? "",
+});
+/**
+ * The changes to save on a corrected entry, or an error. The weights stay whole kg and the net above zero; the serial and the
+ * challan stay unique. A truck in keeps the yard it unloaded at; a sale may change the yard it was sold from.
+ */
+export function ticketChanges(D: Data, t: Row, f: TicketForm): Row {
+  const isIn = t.direction === "in";
+  const whole = (v: string, label: string) => {
+    const n = Number(v.trim());
+    if (!v.trim() || !Number.isInteger(n) || n <= 0) throw new Error(`Enter the ${label} as whole kg`);
+    return n;
+  };
+  const wbsn = Number(f.wbsn.trim());
+  if (!Number.isInteger(wbsn) || wbsn <= 0) throw new Error("Weighbridge serial must be a whole number");
+  if (D.weigh_ticket.some((x) => x.id !== t.id && num(x.wbsn) === wbsn)) throw new Error(`Serial ${wbsn} is already entered.`);
+  if (!f.vehicleNo.trim()) throw new Error("Enter the vehicle number");
+  if (!f.partyId) throw new Error(isIn ? "Choose the supplier" : "Choose the buyer");
+  if (!f.materialId) throw new Error(isIn ? "Choose the material" : "Choose the product");
+  const first = whole(f.first, isIn ? "gross weight" : "empty truck weight");
+  let second: number | null = null;
+  if (t.second_kg != null) {
+    second = whole(f.second, isIn ? "empty truck weight" : "loaded truck weight");
+    if ((isIn ? first - second : second - first) <= 0) throw new Error(isIn ? "The empty truck must weigh less than the loaded truck." : "The loaded truck must weigh more than the empty truck.");
+  }
+  const out: Row = {
+    id: t.id, wbsn, vehicle_no: f.vehicleNo.trim(), vehicle_type: f.vehicleType || null, driver_name: f.driver.trim() || null, driver_contact: f.contact.trim() || null,
+    material_id: f.materialId, first_kg: first, remarks: f.remarks.trim() || null,
+  };
+  if (second != null) out.second_kg = second;
+  if (isIn) {
+    const moist = f.moisture.map((v) => (v.trim() === "" ? NaN : Number(v)));
+    if (moist.some((v) => isNaN(v) || v < 0 || v > 99)) throw new Error("Enter all three moisture readings (0 to 99)");
+    Object.assign(out, { supplier_id: f.partyId, moisture_1: moist[0], moisture_2: moist[1], moisture_3: moist[2], collected_area: f.area.trim() || null });
+  } else {
+    const challan = f.challan.trim();
+    if (!challan) throw new Error("Enter the challan no.");
+    if (D.weigh_ticket.some((x) => x.id !== t.id && x.challan_no === challan)) throw new Error(`Challan ${challan} is already used.`);
+    Object.assign(out, { buyer_id: f.partyId, challan_no: challan, po_no: f.po.trim() || null, batch_id: f.batchId || null });
+  }
+  return out;
+}
+
 export function nextChallan(D: Data, server: { last: number | null; prefix: string | null }, now = new Date()): string {
   const fy = fiscalYearStart(now).getTime();
   let max = server.last ?? 0;
