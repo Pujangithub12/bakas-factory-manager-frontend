@@ -10,7 +10,7 @@ import { Button, ErrorText, Field, Modal, Select, TextArea, useRun } from "./ui"
 import { VehicleEditor } from "../pages/Setup";
 import { num, onSiteMap, personName, rolesOf } from "../shared/rules";
 import { dayKey, fmtDuration, fmtTime, nowIso, productionDayStart, shiftWindow, type Row } from "../shared/time";
-import { lastMeter, openSession, vehStats } from "../shared/vehicles";
+import { lastMeter, openSession, vehStats, meterOf, meterOfId } from "../shared/vehicles";
 
 const ms = (v: unknown) => new Date(v as string).getTime();
 const f1 = (n: number) => n.toLocaleString("en-US", { minimumFractionDigits: 1, maximumFractionDigits: 1 });
@@ -64,7 +64,7 @@ export default function DriverPanel() {
       when: `${fmtTime(x.started_at)}–${x.stopped_at ? fmtTime(x.stopped_at) : "now"}`,
       what: `${vname(x.vehicle_id)} · ${x.job ?? ""}`,
       who: personName(D, x.driver_id),
-      amount: x.meter_end != null ? `${f1(num(x.meter_end) - num(x.meter_start))} h` : "working",
+      amount: x.meter_end != null ? meterOfId(D, x.vehicle_id).amount(num(x.meter_end) - num(x.meter_start)) : "working",
     })),
     ...D.diesel_fill.filter((f) => (mgmt || f.by === me) && ms(f.at) >= t0).map((f) => ({
       id: f.id as string,
@@ -149,8 +149,8 @@ export default function DriverPanel() {
                     <dt className="text-slate-500">Description</dt><dd>{os.job ?? "—"}</dd>
                   </>
                 ) : null}
-                <dt className="text-slate-500">Hour meter</dt><dd>{last != null ? `${f1(last)} h` : "—"}</dd>
-                <dt className="text-slate-500">Diesel use</dt><dd>{rate ? `${f1(rate)} L per hour (30 days)` : "not enough fills yet"}</dd>
+                <dt className="text-slate-500">{meterOf(v).name}</dt><dd>{last != null ? meterOf(v).amount(last) : "—"}</dd>
+                <dt className="text-slate-500">Diesel use</dt><dd>{meterOf(v).use(rate) ? `${meterOf(v).use(rate)} (30 days)` : "not enough fills yet"}</dd>
               </dl>
 
               {lockedBy ? <p className="mt-3 text-sm text-amber-800">In use by {personName(D, lockedBy)}.</p> : null}
@@ -218,6 +218,7 @@ function StartModal({ v, me, mgmt, last, onClose, save }: { v: Row; me: string; 
   const [meter, setMeter] = useState(last != null ? String(last) : "");
   // What the vehicle is being used for, in the driver's own words. Saved in the session's `job` column.
   const [description, setDescription] = useState("");
+  const M = meterOf(v);
   // Management starts work for a driver: those ticked for this vehicle come first.
   const ticked = (id: string) => D.driver_vehicle.some((o) => o.person_id === id && o.vehicle_id === v.id);
   const drivers = D.person
@@ -233,7 +234,7 @@ function StartModal({ v, me, mgmt, last, onClose, save }: { v: Row; me: string; 
     run(async () => {
       const m = dec(meter);
       if (!driver) throw new Error("Choose the driver.");
-      if (m == null) throw new Error("Enter the hour meter reading.");
+      if (m == null) throw new Error(`Enter the ${M.name.toLowerCase()} reading.`);
       if (last != null && m < last) throw new Error(`The meter cannot be below the last reading (${f1(last)}).`);
       const job = description.trim() || null;
       await save("vehicle_session", { id: newId(), vehicle_id: v.id, driver_id: driver, started_at: nowIso(), stopped_at: null, meter_start: m, meter_end: null, job });
@@ -244,7 +245,7 @@ function StartModal({ v, me, mgmt, last, onClose, save }: { v: Row; me: string; 
       <div className="space-y-3">
         {mgmt ? <Select label="Driver" value={driver} onChange={setDriver} options={drivers.map((p) => ({ value: p.id, label: p.full_name }))} placeholder="Choose the driver" /> : null}
         <div>
-          <Field label="Hour/kilo meter now" value={meter} onChange={setMeter} hint={last != null ? `${f1(last)} or more (last reading ${f1(last)})` : undefined} />
+          <Field label={`${M.name} now`} value={meter} onChange={setMeter} hint={last != null ? `${f1(last)} or more (last reading ${f1(last)})` : undefined} />
           {tooLow ? <p className="mt-1 text-sm font-medium text-red-600">Too low: the meter only goes up. Enter {f1(last!)} or more.</p> : null}
         </div>
         <TextArea label="Description" value={description} onChange={setDescription} />
@@ -260,10 +261,11 @@ function StopModal({ v, os, onClose, save }: { v: Row; os: Row; onClose: () => v
   const [meter, setMeter] = useState("");
   const start = num(os.meter_start);
   const m = dec(meter);
+  const M = meterOf(v);
 
   const go = () =>
     run(async () => {
-      if (m == null) throw new Error("Enter the hour meter reading.");
+      if (m == null) throw new Error(`Enter the ${M.name.toLowerCase()} reading.`);
       if (m < start) throw new Error(`The meter cannot be below the start reading (${f1(start)}).`);
       await save("vehicle_session", { ...os, stopped_at: nowIso(), meter_end: m });
     });
@@ -271,9 +273,9 @@ function StopModal({ v, os, onClose, save }: { v: Row; os: Row; onClose: () => v
   return (
     <Modal title={`Stop work · ${v.name}`} onClose={onClose}>
       <div className="space-y-3">
-        <p className="text-sm text-slate-600">Started {fmtTime(os.started_at)} at {f1(start)} h.</p>
-        <Field label="Hour meter now" value={meter} onChange={setMeter} />
-        <p className="rounded-lg bg-amber-50 px-3 py-2 text-sm text-slate-800">{m != null ? `${f1(m - start)} hours worked.` : "Enter the reading to see hours worked."}</p>
+        <p className="text-sm text-slate-600">Started {fmtTime(os.started_at)} at {M.amount(start)}.</p>
+        <Field label={`${M.name} now`} value={meter} onChange={setMeter} />
+        <p className="rounded-lg bg-amber-50 px-3 py-2 text-sm text-slate-800">{m != null ? `${f1(m - start)} ${M.worked}.` : `Enter the reading to see ${M.worked}.`}</p>
         <ErrorText text={error} />
       </div>
       <Buttons busy={busy} label="Stop work" onClose={onClose} onSave={go} />
@@ -285,13 +287,14 @@ function FuelModal({ v, me, last, onClose, save }: { v: Row; me: string; last: n
   const { busy, error, run } = useRun();
   const [litres, setLitres] = useState("");
   const [meter, setMeter] = useState(last != null ? String(last) : "");
+  const M = meterOf(v);
 
   const go = () =>
     run(async () => {
       const l = dec(litres);
       const m = dec(meter);
       if (l == null || l < 1 || l > 500) throw new Error("Enter the litres filled (1 to 500).");
-      if (m == null) throw new Error("Enter the hour meter reading.");
+      if (m == null) throw new Error(`Enter the ${M.name.toLowerCase()} reading.`);
       if (last != null && m < last) throw new Error(`The meter cannot be below the last reading (${f1(last)}).`);
       await save("diesel_fill", { id: newId(), vehicle_id: v.id, at: nowIso(), litres: Math.round(l), meter: m, by: me });
     });
@@ -299,9 +302,9 @@ function FuelModal({ v, me, last, onClose, save }: { v: Row; me: string; last: n
   return (
     <Modal title={`Add diesel · ${v.name}`} onClose={onClose}>
       <div className="space-y-3">
-        <p className="text-sm text-slate-600">Write it down at every fill so diesel use per hour can be worked out.</p>
+        <p className="text-sm text-slate-600">Write it down at every fill so diesel use can be worked out.</p>
         <Field label="Litres filled" value={litres} onChange={setLitres} />
-        <Field label="Hour meter at the fill" value={meter} onChange={setMeter} />
+        <Field label={`${M.name} at the fill`} value={meter} onChange={setMeter} />
         <ErrorText text={error} />
       </div>
       <Buttons busy={busy} label="Save fill" onClose={onClose} onSave={go} />

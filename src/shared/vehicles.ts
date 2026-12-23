@@ -8,6 +8,23 @@ import type { Row } from "./time";
 const ms = (v: any) => new Date(v).getTime();
 const sum = <T,>(list: T[], f: (x: T) => number) => list.reduce((n, x) => n + f(x), 0);
 
+/** How a vehicle's meter counts, as set on the vehicle: an hour meter (JCB, tractors) or a kilometre meter (odometer). */
+export function meterOf(v: Row | null | undefined) {
+  const km = v?.meter === "km";
+  const one = (n: number) => n.toLocaleString("en-US", { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+  return {
+    km,
+    unit: km ? "km" : "h",
+    name: km ? "Kilometre meter" : "Hour meter",
+    worked: km ? "km driven" : "hours worked",
+    /** "12.5 h" or "340.0 km". */
+    amount: (n: number) => `${one(n)} ${km ? "km" : "h"}`,
+    /** Diesel use from litres per meter unit: litres per hour, or km per litre on a kilometre meter. Null when unknown. */
+    use: (lph: number | null | undefined) => (lph == null || !(lph > 0) ? null : km ? `${one(1 / lph)} km per L` : `${one(lph)} L per hour`),
+  };
+}
+export const meterOfId = (D: Data, vehicleId: string) => meterOf(D.vehicle.find((x) => x.id === vehicleId));
+
 /** The work session this vehicle has open right now (started, not stopped). */
 export const openSession = (D: Data, vehicleId: string): Row | null => D.vehicle_session.find((x) => x.vehicle_id === vehicleId && !x.stopped_at) ?? null;
 

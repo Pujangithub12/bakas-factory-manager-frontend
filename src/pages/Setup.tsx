@@ -7,7 +7,7 @@ import { cls, inputToIso, isoToInput } from "../lib/util";
 import { rolesOf } from "../shared/rules";
 import type { Row } from "../shared/time";
 
-type FieldDef = { key: string; label: string; kind: "text" | "number" | "bool" | "select" | "time" | "datetime"; options?: string[]; required?: boolean; hint?: string };
+type FieldDef = { key: string; label: string; kind: "text" | "number" | "bool" | "select" | "time" | "datetime"; options?: string[]; optionLabels?: Record<string, string>; required?: boolean; hint?: string };
 type Entity = { key: string; title: string; table: string; fields: FieldDef[]; columns: string[]; blank?: Row };
 
 const STAGES = ["chip", "wetmill", "dry", "briquette", "mill", "pellet", "sharpen"];
@@ -99,7 +99,7 @@ const VEHICLES: Entity = {
     { key: "name", label: "Name", kind: "text", required: true, hint: "Vehicles whose diesel is tracked. Drivers are ticked per vehicle on the phone, under Shift & crew." },
     { key: "type", label: "Type", kind: "select", options: ["JCB", "Tractor", "Loader", "Truck", "Other"], required: true },
     { key: "reg_no", label: "Registration", kind: "text" },
-    { key: "meter", label: "Meter (hours = hour meter, km = odometer)", kind: "select", options: ["hours", "km"], required: true },
+    { key: "meter", label: "Meter", kind: "select", options: ["hours", "km"], optionLabels: { hours: "Hour meter (hours)", km: "Kilometre meter (km)" }, required: true, hint: "What the driver reads: the hour meter (JCB, tractors) or the kilometre meter (odometer)." },
   ],
 };
 
@@ -191,7 +191,7 @@ function RowEditor({ entity, row, onClose, onSaved }: { entity: Entity; row: Row
       <div className="space-y-3">
         {entity.fields.map((f) =>
           f.kind === "bool" ? <Check key={f.key} label={f.label} value={!!vals[f.key]} onChange={(v) => setVals((x) => ({ ...x, [f.key]: v }))} />
-          : f.kind === "select" ? <Select key={f.key} label={f.label} value={String(vals[f.key])} onChange={(v) => setVals((x) => ({ ...x, [f.key]: v }))} options={f.options!.map((o) => ({ value: o, label: o }))} />
+          : f.kind === "select" ? <Select key={f.key} label={f.label} value={String(vals[f.key])} onChange={(v) => setVals((x) => ({ ...x, [f.key]: v }))} options={f.options!.map((o) => ({ value: o, label: f.optionLabels?.[o] ?? o }))} />
           : <Field key={f.key} label={f.label} hint={f.hint} type={f.kind === "time" ? "time" : f.kind === "datetime" ? "datetime-local" : "text"} value={String(vals[f.key])} onChange={(v) => setVals((x) => ({ ...x, [f.key]: v }))} />
         )}
         <ErrorText text={error} />

@@ -307,6 +307,11 @@ export function batchMaterial(D: Data, b: Row): Row | undefined {
 /** Who may correct a weighbridge entry: whoever entered or weighed it out, and the Owner, Manager, Engineer, Supervisor or Accountant. */
 export const TICKET_EDITORS = ["Owner", "Manager", "Engineer", "Supervisor", "Accountant"];
 export const mayEditTicket = (roles: string[], me: string, t: Row) => t.entered_by === me || t.out_by === me || roles.some((r) => TICKET_EDITORS.includes(r));
+/** An entry can be corrected for 3 hours after its last weighing; after that only the Owner (super admin) can change it. */
+export const TICKET_EDIT_HOURS = 3;
+export const TICKET_LATE_TEXT = `Can't edit ${TICKET_EDIT_HOURS} hrs after data entry`;
+export const ticketLocked = (roles: string[], t: Row, now = Date.now()) =>
+  !roles.includes("Owner") && now - Math.max(ms(t.first_at), t.second_at ? ms(t.second_at) : 0) > TICKET_EDIT_HOURS * 3_600_000;
 
 /** The fields of a weighbridge entry as typed in the edit form. */
 export type TicketForm = {

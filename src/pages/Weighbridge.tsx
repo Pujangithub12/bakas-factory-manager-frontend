@@ -5,7 +5,7 @@ import { newId, push } from "../lib/api";
 import { truckIn, truckOut, weighOut, stopFilling, countBags, lastBagCountTo } from "../lib/flows";
 import { Badge, Button, Card, ErrorText, Field, Modal, PageHeader, Select, Table, TextArea, Td, useRun } from "../components/ui";
 import { DAY, kgFmt } from "../lib/util";
-import { activeBatch, batchCode, batchMaterial, batchState, batchTickets, mayEditTicket, nextChallan, num, saleBatches, suggestYard, ticketChanges, ticketForm, ticketNet, yardBatchName, type TicketForm } from "../shared/rules";
+import { activeBatch, batchCode, batchMaterial, batchState, batchTickets, mayEditTicket, nextChallan, TICKET_LATE_TEXT, ticketLocked, num, saleBatches, suggestYard, ticketChanges, ticketForm, ticketNet, yardBatchName, type TicketForm } from "../shared/rules";
 import { fmtDateTime, fmtTime, type Row } from "../shared/time";
 
 export default function Weighbridge() {
@@ -15,7 +15,17 @@ export default function Weighbridge() {
   const [editing, setEditing] = useState<Row | null>(null);
   const { session } = useAuth();
   const canEdit = (t: Row) => mayEditTicket(session?.roles ?? [], session?.person.id ?? "", t);
-  const editBtn = (t: Row) => (canEdit(t) ? <Button small kind="ghost" onClick={() => setEditing(t)}>Edit</Button> : null);
+  // After 3 hours the button stays, greyed out, with the reason under it; the Owner can still edit.
+  const editBtn = (t: Row) => {
+    if (!canEdit(t)) return null;
+    if (!ticketLocked(session?.roles ?? [], t)) return <Button small kind="ghost" onClick={() => setEditing(t)}>Edit</Button>;
+    return (
+      <span className="inline-flex flex-col items-start gap-0.5" title={TICKET_LATE_TEXT}>
+        <Button small kind="ghost" disabled>Edit</Button>
+        <span className="whitespace-nowrap text-[11px] leading-tight text-slate-500">{TICKET_LATE_TEXT}</span>
+      </span>
+    );
+  };
   const [days, setDays] = useState("1");
   const { error, run } = useRun(reload);
   useEffect(() => needDays(Number(days) + 2), [days, needDays]);
