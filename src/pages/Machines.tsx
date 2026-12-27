@@ -3,6 +3,7 @@ import { Link } from "react-router-dom";
 import { useData } from "../lib/data";
 import { useAuth } from "../lib/auth";
 import { newId, push } from "../lib/api";
+import { ProductionBar } from "../components/ProductionModals";
 import { Badge, Button, Card, ErrorText, Field, Modal, PageHeader, Select, Table, TextArea, Td, useRun } from "../components/ui";
 import { DAY, dayLabel, dayStartOf, hoursFmt, inputToIso, isoToInput } from "../lib/util";
 import { machineAlerts, machineStatus, personName } from "../shared/rules";
@@ -56,6 +57,7 @@ export default function Machines() {
 
   return (
     <div>
+      <div className="mb-4"><ProductionBar /></div>
       <PageHeader title="Machines" sub="What every machine is doing now and did each day.">
         <Field label="" type="date" value={day} onChange={setDay} />
         {canEdit ? <Button onClick={() => setEditing("new")}>Add a run</Button> : null}

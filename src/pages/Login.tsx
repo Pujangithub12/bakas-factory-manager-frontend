@@ -1,7 +1,8 @@
 
 import { useEffect, useState, type ReactNode } from "react";
 import { api } from "../lib/api";
-import { useAuth } from "../lib/auth";
+import { EXPIRED_NOTE, useAuth } from "../lib/auth";
+import { SESSION_HOURS } from "../shared/time";
 import { ROLE_BLURB, SIGN_IN_FOOTER, SIGN_IN_ROLES } from "../lib/roles";
 import { Button, ErrorText, Field, Logo, PinPad } from "../components/ui";
 
@@ -36,6 +37,12 @@ export default function Login() {
   const [pick, setPick] = useState<string | null>(null);
   const [person, setPerson] = useState<Person | null>(null);
   const [error, setError] = useState<string | null>(null);
+  // Signed out because the 8 hours ran out: say so once, on this page.
+  const [expired] = useState(() => {
+    const v = sessionStorage.getItem(EXPIRED_NOTE) === "1";
+    sessionStorage.removeItem(EXPIRED_NOTE);
+    return v;
+  });
 
   const refreshPeople = async () => {
     try {
@@ -101,6 +108,11 @@ export default function Login() {
         <h1 className="font-bold">Sign in</h1>
         <p className="mt-1 text-lg text-slate-500">Who is using this computer?</p>
       </div>
+      {expired ? (
+        <p className="rounded-xl border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">
+          You were signed out after {SESSION_HOURS} hours. Sign in again to carry on.
+        </p>
+      ) : null}
       <div className="space-y-3">
         {SIGN_IN_ROLES.map((role) => {
           const empty = counts.length > 0 && (counts.find((c) => c.role === role)?.count ?? 0) === 0;

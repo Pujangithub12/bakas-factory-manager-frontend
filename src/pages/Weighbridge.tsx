@@ -2,7 +2,8 @@ import { useEffect, useState } from "react";
 import { useData } from "../lib/data";
 import { useAuth } from "../lib/auth";
 import { newId, push } from "../lib/api";
-import { truckIn, truckOut, weighOut, stopFilling, countBags, lastBagCountTo } from "../lib/flows";
+import { truckIn, truckOut, weighOut, stopFilling } from "../lib/flows";
+import { BagCountModal } from "../components/ProductionModals";
 import { Badge, Button, Card, ErrorText, Field, Modal, PageHeader, Select, Table, TextArea, Td, useRun } from "../components/ui";
 import { DAY, kgFmt } from "../lib/util";
 import { activeBatch, batchCode, batchMaterial, batchState, batchTickets, mayEditTicket, nextChallan, TICKET_LATE_TEXT, ticketLocked, num, saleBatches, suggestYard, ticketChanges, ticketForm, ticketNet, yardBatchName, type TicketForm } from "../shared/rules";
@@ -284,36 +285,6 @@ function EditTicketModal({ ticket, onClose, onSaved }: { ticket: Row; onClose: (
           <Button disabled={busy} onClick={async () => { if (await run(() => push([{ table: "weigh_ticket", data: ticketChanges(D, ticket, f) }]))) onClose(); }}>Save changes</Button>
         </div>
       </div>
-    </Modal>
-  );
-}
-
-function BagCountModal({ onClose, onSaved }: { onClose: () => void; onSaved: () => void }) {
-  const { D } = useData();
-  const { session } = useAuth();
-  const pellet = D.material.find((m) => m.kind !== "Raw" && m.bag_kg != null);
-  const [bags, setBags] = useState("");
-  const [bagKg, setBagKg] = useState(pellet?.bag_kg ? String(num(pellet.bag_kg)) : "25");
-  const { busy, error, run } = useRun(onSaved);
-  return (
-    <Modal title="Pellet bag count" onClose={onClose}>
-      {!pellet ? <p className="text-sm text-slate-600">No pellet product is set up.</p> : (
-        <>
-          <p className="mb-3 text-sm text-slate-600">Bags counted into the store since {fmtDateTime(lastBagCountTo(D, pellet.id))}.</p>
-          <div className="grid gap-3 md:grid-cols-2">
-            <Field label="Bags" value={bags} onChange={(v) => setBags(v.replace(/\D/g, ""))} />
-            <Field label="kg per bag" value={bagKg} onChange={setBagKg} />
-          </div>
-          {bags ? <p className="mt-2 text-lg font-bold">{kgFmt(Number(bags) * Number(bagKg || 0))} kg of {pellet.name}</p> : null}
-          <div className="mt-3 space-y-3">
-            <ErrorText text={error} />
-            <div className="flex justify-end gap-2">
-              <Button kind="ghost" onClick={onClose}>Cancel</Button>
-              <Button disabled={busy} onClick={async () => { if (await run(() => countBags(D, session!.person.id, pellet.id, bags, bagKg))) onClose(); }}>Save count</Button>
-            </div>
-          </div>
-        </>
-      )}
     </Modal>
   );
 }

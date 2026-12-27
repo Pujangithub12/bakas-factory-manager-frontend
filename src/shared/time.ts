@@ -7,6 +7,8 @@ const MIN = 60_000;
 const HOUR = 3_600_000;
 export const DAY = 86_400_000;
 export { MIN, HOUR };
+/** How long a sign-in lasts on the phone and the web. After this the person is signed out and asked for the PIN. */
+export const SESSION_HOURS = 8;
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 const p2 = (n: number) => String(n).padStart(2, "0");

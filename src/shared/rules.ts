@@ -395,6 +395,32 @@ export const bagCounts = (D: Data, from: Date, to: Date) => D.bag_count.filter((
 /** Pellets = bags x kg per bag. Rated capacity is never used. */
 export const pelletKg = (D: Data, from: Date, to: Date) => bagCounts(D, from, to).reduce((n, b) => n + num(b.bags) * num(b.kg_per_bag), 0);
 
+/** Who may record what was made (pellet bags, the briquette 1-minute weight) on the phone and the laptop. */
+export const PRODUCTION_ROLES = ["Owner", "Manager", "Engineer", "Supervisor", "Operator"];
+export const mayRecordProduction = (roles: string[]) => roles.some((r) => PRODUCTION_ROLES.includes(r));
+
+/** The run going on a machine at a moment, if any. */
+export const runAt = (D: Data, machineId: string, at: number) =>
+  D.machine_run.find((r) => r.machine_id === machineId && ms(r.started_at) <= at && (!r.stopped_at || ms(r.stopped_at) >= at)) ?? null;
+
+/**
+ * A briquette weighing entered on its own (not as part of an hourly reading): one minute of output, in kg.
+ * Checked here and returned as the log_reading row to save. Briquettes are then counted at this weight for the
+ * running time until the next weighing.
+ */
+export function briquetteWeighing(D: Data, id: string, machineId: string, kgText: string, when: Date | null, me: string, now = Date.now()): Row {
+  const m = D.machine.find((x) => x.id === machineId);
+  if (!m || m.stage !== "briquette") throw new Error("Choose the briquette machine");
+  const kg = Number(kgText.trim());
+  if (!kgText.trim() || !(kg > 0)) throw new Error("Weigh one minute of briquette output and enter the kg");
+  if (kg > 1000) throw new Error("That is more than 1000 kg in one minute. Check the weight.");
+  if (!when) throw new Error("Enter the time as HH:MM");
+  if (when.getTime() > now + 5 * MIN) throw new Error("The time is in the future");
+  if (when.getTime() < now - DAY) throw new Error("The time must be within the last 24 hours");
+  const run = runAt(D, machineId, when.getTime());
+  return { id, machine_id: machineId, run_id: run?.id ?? null, at: when.toISOString(), vals: { oneMin: kg }, one_min_kg: kg, by: me };
+}
+
 /** Briquettes = the 1-minute weight x running minutes, from one weighing until the next. */
 export function briquetteKg(D: Data, from: Date, to: Date, machineId?: string, now = new Date()): number {
   let total = 0;

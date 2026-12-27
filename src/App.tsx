@@ -15,6 +15,7 @@ import Weighbridge from "./pages/Weighbridge";
 import Yards from "./pages/Yards";
 import Gate from "./pages/Gate";
 import Management from "./pages/Management";
+import Machines from "./pages/Machines";
 import Attendance from "./pages/Attendance";
 import Locations from "./pages/Locations";
 import Jobs from "./pages/Jobs";
@@ -34,9 +35,10 @@ const MGMT = ["Owner", "Manager", "Engineer"];
 type Page = { path: string; label: string; roles: readonly string[]; el: ReactElement; need?: (D: Data, id: string, roles: string[]) => boolean; group?: string; via?: string };
 const PAGES: Page[] = [
   { path: "/dashboard", label: "Dashboard", roles: ["Owner", "Manager", "Accountant"], el: <Dashboard /> },
-  // Log sheets, Machines and Shift & crew, one tab each.
+  // Log sheets and Shift & crew, one tab each.
   { path: "/management", label: "Management", roles: ["Operator", ...MGMT], el: <Management /> },
-  { path: "/machine-details", label: "Machine details", roles: ["Owner", "Manager", "Engineer", "Fitter", "Operator"], el: <MachineDetails />, via: "/management" },
+  { path: "/machines", label: "Machines", roles: ["Operator", ...MGMT], el: <Machines /> },
+  { path: "/machine-details", label: "Machine details", roles: ["Owner", "Manager", "Engineer", "Fitter", "Operator"], el: <MachineDetails />, via: "/machines" },
   { path: "/weighbridge", label: "Weighbridge", roles: ["Weighbridge", "Owner", "Manager"], el: <Weighbridge />, group: "Weighbridge" },
   { path: "/yards", label: "Yards & batches", roles: MGMT, el: <Yards />, group: "Weighbridge" },
   { path: "/gate", label: "Security", roles: ["Security", ...MGMT], el: <Gate /> },
@@ -153,8 +155,8 @@ export default function App() {
           ) : (
             <Routes>
               {allowed.map((p) => <Route key={p.path} path={p.path} element={p.el} />)}
-              {/* The old addresses of the three pages now inside Management open its tab. */}
-              {["log-sheets", "machines", "crew"].map((t) => <Route key={t} path={`/${t}`} element={<Navigate to={`/management?tab=${t}`} replace />} />)}
+              {/* The old addresses of the pages now inside Management open its tab. */}
+              {["log-sheets", "crew"].map((t) => <Route key={t} path={`/${t}`} element={<Navigate to={`/management?tab=${t}`} replace />} />)}
               <Route path="*" element={<Navigate to={allowed[0].path} replace />} />
             </Routes>
           )}
