@@ -38,7 +38,13 @@ export const Logo = ({ size = 44 }: { size?: number }) => (
  * Number pad with dots for the 6-digit PIN. Works with the mouse and the keyboard. onComplete runs on the last
  * digit; if it returns a message it is shown and the PIN is cleared.
  */
-export function PinPad({ length = 6, onComplete }: { length?: number; onComplete: (pin: string) => Promise<string | void> }) {
+/** A small turning circle, for "working on it". */
+export const Spinner = ({ className }: { className?: string }) => (
+  <span role="status" aria-label="Loading" className={cls("inline-block h-5 w-5 animate-spin rounded-full border-2 border-slate-300 border-t-brand-700", className)} />
+);
+
+/** `busyText` shows with a spinner while the PIN is being checked. */
+export function PinPad({ length = 6, onComplete, busyText = "Please wait..." }: { length?: number; onComplete: (pin: string) => Promise<string | void>; busyText?: string }) {
   const [pin, setPin] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -90,7 +96,11 @@ export function PinPad({ length = 6, onComplete }: { length?: number; onComplete
           <span key={i} className={cls("h-5 w-5 rounded-full border-2", error ? "border-red-600" : "border-slate-800", i < pin.length && (error ? "bg-red-600" : "bg-slate-800"))} />
         ))}
       </div>
-      <p className="min-h-5 text-center text-sm font-semibold text-red-700">{error}</p>
+      {busy ? (
+        <p className="flex min-h-5 items-center justify-center gap-2 text-sm font-semibold text-slate-600"><Spinner className="h-4 w-4" />{busyText}</p>
+      ) : (
+        <p className="min-h-5 text-center text-sm font-semibold text-red-700">{error}</p>
+      )}
       <div className="grid w-full grid-cols-3 gap-3">
         {["1", "2", "3", "4", "5", "6", "7", "8", "9"].map((d) => <button key={d} type="button" disabled={busy} onClick={() => press(d)} className={key}>{d}</button>)}
         <span />

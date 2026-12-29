@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { ApiError, getApiUrl, signedOut } from "./api";
+import { ApiError, getApiUrl, plainError, send, signedOut } from "./api";
 import { mergeLoads } from "./merge";
 
 const DAY_MS = 86_400_000;
@@ -86,13 +86,12 @@ export function DataProvider({ children }: { children: ReactNode }) {
   const fetchPull = async (n: number, from?: string) => {
     const token = localStorage.getItem("token");
     // The raw text too, so an unchanged load can be noticed without comparing every row.
-    const res = await fetch(`${getApiUrl()}/sync/pull?days=${n}${from ? `&from=${encodeURIComponent(from)}` : ""}`, { headers: token ? { authorization: `Bearer ${token}` } : {} }).catch(() => {
-      throw new ApiError(0, `Cannot reach the server at ${getApiUrl()}. Is it running?`);
-    });
+    const res = await send(`${getApiUrl()}/sync/pull?days=${n}${from ? `&from=${encodeURIComponent(from)}` : ""}`, { headers: token ? { authorization: `Bearer ${token}` } : {} });
     const text = await res.text();
     if (!res.ok) {
-      let msg = `Server error ${res.status}`;
-      try { msg = JSON.parse(text).error ?? msg; } catch { /* not JSON */ }
+      let json: unknown = null;
+      try { json = JSON.parse(text); } catch { /* not JSON */ }
+      const msg = plainError(res.status, json);
       if (res.status === 401 && token) signedOut();
       throw new ApiError(res.status, msg);
     }

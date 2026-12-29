@@ -3,7 +3,7 @@ import { NavLink, Navigate, Route, Routes, useLocation, useNavigate } from "reac
 import { useAuth } from "./lib/auth";
 import { useData, useDataStatus } from "./lib/data";
 import { cls } from "./lib/util";
-import { Button, Logo } from "./components/ui";
+import { Button, Logo, Spinner } from "./components/ui";
 import { fmtTime } from "./shared/time";
 import { attendanceAccess } from "./shared/rules";
 import { ROLE_LIST } from "./lib/roles";
@@ -118,6 +118,20 @@ function LoadStatus() {
   );
 }
 
+/** Right after sign-in, a loader until the factory data has come in once (or failed, when the top bar says why). */
+function FirstLoad({ children }: { children: ReactElement }) {
+  const { loadedAt, error } = useDataStatus();
+  if (!loadedAt && !error) {
+    return (
+      <div className="flex flex-col items-center justify-center gap-3 py-24 text-slate-500">
+        <Spinner className="h-8 w-8 border-[3px]" />
+        <span>Loading the factory data...</span>
+      </div>
+    );
+  }
+  return children;
+}
+
 export default function App() {
   const { session, signOut } = useAuth();
   const { D } = useData();
@@ -153,12 +167,14 @@ export default function App() {
           {allowed.length === 0 ? (
             <p className="text-slate-600">Your role has no laptop screens yet. Use the phone app.</p>
           ) : (
+            <FirstLoad>
             <Routes>
               {allowed.map((p) => <Route key={p.path} path={p.path} element={p.el} />)}
               {/* The old addresses of the pages now inside Management open its tab. */}
               {["log-sheets", "crew"].map((t) => <Route key={t} path={`/${t}`} element={<Navigate to={`/management?tab=${t}`} replace />} />)}
               <Route path="*" element={<Navigate to={allowed[0].path} replace />} />
             </Routes>
+            </FirstLoad>
           )}
         </main>
       </div>

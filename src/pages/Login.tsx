@@ -4,7 +4,7 @@ import { api } from "../lib/api";
 import { EXPIRED_NOTE, useAuth } from "../lib/auth";
 import { SESSION_HOURS } from "../shared/time";
 import { ROLE_BLURB, SIGN_IN_FOOTER, SIGN_IN_ROLES } from "../lib/roles";
-import { Button, ErrorText, Field, Logo, PinPad } from "../components/ui";
+import { Button, ErrorText, Field, Logo, PinPad, Spinner } from "../components/ui";
 
 type Person = { id: string; full_name: string; role: string | null; roles: string[] };
 const PIN_LENGTH = 6;
@@ -67,7 +67,7 @@ export default function Login() {
   };
   useEffect(() => { load(); }, []);
 
-  if (mode === "loading") return <Shell><p className="text-center text-slate-500">Connecting...</p></Shell>;
+  if (mode === "loading") return <Shell><p className="flex items-center justify-center gap-3 text-slate-500"><Spinner />Connecting...</p></Shell>;
   if (mode === "setup") return <OwnerSetup onDone={setupOwner} />;
   if (mode === "forgot") return <ForgotPin onBack={() => setMode("pick")} />;
 
@@ -139,7 +139,7 @@ export default function Login() {
 }
 
 /** Back, the person's initial, their name, six dots and a number pad. */
-function PinScreen({ name, title, onBack, onPin }: { name: string; title?: string; onBack?: () => void; onPin: (pin: string) => Promise<string | void> }) {
+function PinScreen({ name, title, onBack, onPin, busyText = "Signing in..." }: { name: string; title?: string; onBack?: () => void; onPin: (pin: string) => Promise<string | void>; busyText?: string }) {
   return (
     <Shell>
       <div className="h-8">
@@ -150,7 +150,7 @@ function PinScreen({ name, title, onBack, onPin }: { name: string; title?: strin
         <h1 className="font-bold">{name}</h1>
         <p className="text-lg text-slate-500">{title ?? `Enter your ${PIN_LENGTH}-digit PIN`}</p>
       </div>
-      <PinPad length={PIN_LENGTH} onComplete={onPin} />
+      <PinPad length={PIN_LENGTH} onComplete={onPin} busyText={busyText} />
     </Shell>
   );
 }
